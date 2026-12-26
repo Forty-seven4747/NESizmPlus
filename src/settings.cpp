@@ -122,7 +122,7 @@ static SettingInfo infos[] = {
 	{ ST_AutoSave,			SG_Deprecated,	false,	0,	2,	"Auto Save",		OffOn,				""}, // decided to go with always auto SRAM save, manual state save
 	{ ST_OverClock,			SG_System,		true,   0,  3,  "Overclock",		OverclockOptions,	"Increase calculator clock speed to\nimprove performance (costs battery)"},
 	{ ST_FrameSkip,			SG_System,		true,	0,  6,	"Frame Skip",		FrameSkipOptions,	"Number of frames to skip when\ndrawing screen to improve speed"},
-	{ ST_Speed,				SG_System,		true,	5,	8,	"Speed",			SpeedOptions,		"Desired emulation speed 1-400%.\nEXE on Custom types a value, SHIFT cycles."},
+	{ ST_Speed,				SG_System,		true,	5,	8,	"Speed",			SpeedOptions,		"Desired emulation speed 1-400%.\nChoose a preset or Custom."},
 	{ ST_TwoPlayer,			SG_Deprecated,	false,	0,	2,	"2 Player Mode",	OffOn,				""}, // to use 2 players, just define 2nd player keys
 	{ ST_TurboSetting,		SG_Controls,	true,	2,	5,	"Turbo Key",		TurboKeyOptions,	"Repeat speed of key presses\nwhen using a turbo key."},
 	{ ST_Palette,			SG_Video,		true,	0,	4,	"Palette",			PaletteOptions,		""},

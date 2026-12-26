@@ -496,10 +496,10 @@ static void Option_DrawCustomSpeedDialog(int percent, bool typed) {
 	Bdisp_PutDisp_DD_stripe(73, 73 + 70);
 }
 
-static int PromptCustomSpeed() {
+static bool PromptCustomSpeed(int& percent) {
 	int value = 0;
 	bool typed = false;
-	int result = 0;
+	bool accepted = false;
 
 	while (true) {
 		Option_DrawCustomSpeedDialog(typed ? value : nesSettings.customSpeed, typed);
@@ -520,53 +520,128 @@ static int PromptCustomSpeed() {
 			typed = (value != 0);
 		} else if (key == KEY_CTRL_EXE || key == KEY_CTRL_SHIFT) {
 			if (typed && value >= 1 && value <= 400) {
-				result = value;
+				percent = value;
+				accepted = true;
 				break;
 			} else if (!typed && key == KEY_CTRL_EXE) {
-				result = 0;
+				percent = 0;	// keep previously stored custom percent
+				accepted = true;
 				break;
 			}
 		} else if (key == KEY_CTRL_EXIT || key == KEY_CTRL_MENU || key == KEY_CTRL_OPTN) {
-			result = 0;
+			accepted = false;
 			break;
 		}
 	}
 
 	while (findKey() != 0) {}
-	return result;
+	return accepted;
+}
+
+static void OpenSettingsMenu(SettingGroup group);
+static void OpenSystemMenuAtSpeed();
+
+static const char* SpeedMenuNames[] = {
+	"Custom",
+	"1%",
+	"25%",
+	"50%",
+	"75%",
+	"100%",
+	"200%",
+	"400%"
+};
+
+static const char* SpeedMenuHelp[] = {
+	"Type any speed from 1% to 400%",
+	"Run at 1% of real time",
+	"Run at 25% of real time",
+	"Run at 50% of real time",
+	"Run at 75% of real time",
+	"Run at 100% of real time",
+	"Run at 200% of real time",
+	"Run at 400% of real time"
+};
+
+static void SpeedOption_Detail(MenuOption* forOption, int x, int y, int textColor, bool bSelected) {
+	int index = forOption->extraData;
+	int current = nesSettings.GetSetting(ST_Speed);
+	char text[24];
+	if (index == 0) {
+		if (current == 0) sprintf(text, "Active %d%%", nesSettings.GetSpeedPercent());
+		else sprintf(text, "%d%%", nesSettings.GetSpeedPercent());
+		PrintOptionDetail(text, x, y, textColor);
+	} else if (index == current) {
+		PrintOptionDetail("Active", x, y, textColor);
+	}
+	if (bSelected) {
+		forOption->DrawHelp();
+	}
+}
+
+static bool SpeedSet_Selected(MenuOption* forOption, int key) {
+	if (isSelectKey(key)) {
+		int index = forOption->extraData;
+		if (index == 0) {
+			int percent = 0;
+			if (!PromptCustomSpeed(percent)) {
+				return true;
+			}
+			if (percent > 0) {
+				nesSettings.SetCustomSpeed(percent);
+			}
+			nesSettings.SetSetting(ST_Speed, 0);
+		} else {
+			nesSettings.SetSetting(ST_Speed, index);
+		}
+		free((void*)nesFrontend.currentOptions);
+		OpenSystemMenuAtSpeed();
+		return true;
+	}
+
+	return false;
+}
+
+static bool SpeedBack_Selected(MenuOption* forOption, int key) {
+	if (isSelectKey(key)) {
+		free((void*)nesFrontend.currentOptions);
+		OpenSystemMenuAtSpeed();
+		return true;
+	}
+
+	return false;
+}
+
+static void OpenSpeedMenu() {
+	const int presetCount = 8;
+	MenuOption* options = (MenuOption*)malloc(sizeof(MenuOption) * (presetCount + 1));
+	memset(options, 0, sizeof(MenuOption) * (presetCount + 1));
+
+	for (int i = 0; i < presetCount; i++) {
+		options[i].name = SpeedMenuNames[i];
+		options[i].help = SpeedMenuHelp[i];
+		options[i].OnKey = SpeedSet_Selected;
+		options[i].DrawDetail = SpeedOption_Detail;
+		options[i].extraData = i;
+	}
+	options[presetCount].name = "Back";
+	options[presetCount].help = "Return to system options";
+	options[presetCount].OnKey = SpeedBack_Selected;
+
+	nesFrontend.currentOptions = options;
+	nesFrontend.numOptions = presetCount + 1;
+	nesFrontend.selectedOption = nesSettings.GetSetting(ST_Speed);
+	nesFrontend.selectOffset = 0;
 }
 
 static bool Option_Any(MenuOption* forOption, int key) {
 	if (isSelectKey(key)) {
 		SettingType type = (SettingType)forOption->extraData;
 		if (type == ST_Speed) {
-			int cur = nesSettings.GetSetting(ST_Speed);
-			int count = EmulatorSettings::GetNumValues(ST_Speed);
-
-			// EXE on Custom opens the keypad; SHIFT cycles on to the next preset
-			if (cur == 0 && key == KEY_CTRL_EXE) {
-				int entered = PromptCustomSpeed();
-				if (entered >= 1 && entered <= 400) {
-					nesSettings.SetCustomSpeed(entered);
-				}
-				return true;
-			}
-
-			int next = cur + 1;
-			if (next >= count) next = 0;
-
-			if (next == 0) {
-				int entered = PromptCustomSpeed();
-				if (entered >= 1 && entered <= 400) {
-					nesSettings.SetCustomSpeed(entered);
-				}
-				nesSettings.SetSetting(ST_Speed, 0);
-			} else {
-				nesSettings.SetSetting(ST_Speed, next);
-			}
+			free((void*)nesFrontend.currentOptions);
+			OpenSpeedMenu();
 			return true;
 		}
-
 		nesSettings.IncSetting(type);
 		return true;
 	}
@@ -637,54 +712,66 @@ static void Option_ColorPercentage(MenuOption* forOption, int x, int y, int text
 }
 
 
-static bool OptionMenu(MenuOption* forOption, int key) {
-	if (isSelectKey(key)) {
-		SettingGroup group = (SettingGroup)forOption->extraData;
-		int32 countOptions = 0;
-		for (int32 i = 0; i < MAX_SETTINGS; i++) {
-			if (EmulatorSettings::GetSettingGroup((SettingType)i) == group) {
-				countOptions++;
-			}
+static void OpenSettingsMenu(SettingGroup group) {
+	int32 countOptions = 0;
+	for (int32 i = 0; i < MAX_SETTINGS; i++) {
+		if (EmulatorSettings::GetSettingGroup((SettingType)i) == group) {
+			countOptions++;
 		}
+	}
 
-		MenuOption* options = (MenuOption*)malloc(sizeof(MenuOption) * (countOptions + 2));
-		memset(options, 0, sizeof(MenuOption) * (countOptions + 2));
+	MenuOption* options = (MenuOption*)malloc(sizeof(MenuOption) * (countOptions + 2));
+	memset(options, 0, sizeof(MenuOption) * (countOptions + 2));
 
-		int32 curOption = 0;
-		if (group == SG_Controls) {
-			options[curOption].name = "Remap Buttons";
-			options[curOption].OnKey = Option_RemapButtons;
-			options[curOption].help = "Map which keys are used for each\ncontroller button";
+	int32 curOption = 0;
+	if (group == SG_Controls) {
+		options[curOption].name = "Remap Buttons";
+		options[curOption].OnKey = Option_RemapButtons;
+		options[curOption].help = "Map which keys are used for each\ncontroller button";
+		curOption++;
+	}
+	for (int32 i = 0; i < MAX_SETTINGS; i++) {
+		if (EmulatorSettings::GetSettingGroup((SettingType)i) == group) {
+			options[curOption].name = EmulatorSettings::GetSettingName((SettingType)i);
+			options[curOption].help = EmulatorSettings::GetSettingHelp((SettingType)i);
+			options[curOption].OnKey = Option_Any;
+			if (EmulatorSettings::GetSettingValueName((SettingType)i, 0))
+				options[curOption].DrawDetail = Option_Detail;
+			else
+				options[curOption].DrawDetail = Option_ColorPercentage;
+			options[curOption].extraData = i;
+			options[curOption].disabled = EmulatorSettings::GetSettingAvailable((SettingType)i) == false;
 			curOption++;
 		}
-		for (int32 i = 0; i < MAX_SETTINGS; i++) {
-			if (EmulatorSettings::GetSettingGroup((SettingType)i) == group) {
-				options[curOption].name = EmulatorSettings::GetSettingName((SettingType)i);
-				options[curOption].help = EmulatorSettings::GetSettingHelp((SettingType)i);
-				options[curOption].OnKey = Option_Any;
-				if (EmulatorSettings::GetSettingValueName((SettingType)i, 0))
-					options[curOption].DrawDetail = Option_Detail;
-				else
-					options[curOption].DrawDetail = Option_ColorPercentage;
-				options[curOption].extraData = i;
-				options[curOption].disabled = EmulatorSettings::GetSettingAvailable((SettingType)i) == false;
-				curOption++;
-			}
+	}
+	options[curOption].name = "Back";
+	options[curOption].help = "Return to options menu";
+	options[curOption].OnKey = OptionsBack;
+	curOption++;
+
+	nesFrontend.currentOptions = options;
+	nesFrontend.numOptions = curOption;
+	nesFrontend.selectedOption = 0;
+	nesFrontend.selectOffset = 0;
+
+	while (options[nesFrontend.selectedOption].disabled == true) {
+		nesFrontend.selectedOption++;
+	}
+}
+
+static void OpenSystemMenuAtSpeed() {
+	OpenSettingsMenu(SG_System);
+	for (int32 i = 0; i < nesFrontend.numOptions; i++) {
+		if (nesFrontend.currentOptions[i].name && strcmp(nesFrontend.currentOptions[i].name, "Speed") == 0) {
+			nesFrontend.selectedOption = i;
+			break;
 		}
-		options[curOption].name = "Back";
-		options[curOption].help = "Return to options menu";
-		options[curOption].OnKey = OptionsBack;
-		curOption++;
+	}
+}
 
-		nesFrontend.currentOptions = options;
-		nesFrontend.numOptions = curOption;
-		nesFrontend.selectedOption = 0;
-		nesFrontend.selectOffset = 0;
-
-		while (options[nesFrontend.selectedOption].disabled == true) {
-			nesFrontend.selectedOption++;
-		}
-
+static bool OptionMenu(MenuOption* forOption, int key) {
+	if (isSelectKey(key)) {
+		OpenSettingsMenu((SettingGroup)forOption->extraData);
 		return true;
 	}
 
