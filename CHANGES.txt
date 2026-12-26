@@ -1,0 +1,254 @@
+﻿NESizm+
+========================================
+
+基于 tswilliamson 的 NESizm 源码，补全了 6502 非官方操作码，
+用于运行 AccuracyCoin.nes 精度测试 ROM。
+
+许可与非官方声明
+----------------------------------------
+本项目是 NESizm（作者 tswilliamson）的非官方修改版，未获原作者背书。
+原项目与本修改版均按 MIT 许可发布，原始版权声明见根目录 LICENSE
+（Copyright (c) 2017 tswilliamson），分发时请保留该文件。
+新增 mapper 依据 NESdev wiki 的寄存器文档编写；早期开发稿曾以
+FCEUX 作为对照调试行为，发布版源码已按 wiki 规格整体重写，
+不含或照搬 FCEUX 的实现代码。如仍认为某部分与 GPLv2 代码有关，
+请按 GPLv2 条款处理或联系后替换该部分实现。
+
+改动
+----------------------------------------
+src/6502.cpp 和 src/6502_opcodes.inl 添加了全部非官方操作码：
+  SLO / RLA / SRE / RRA / DCP / ISC（各 7 种寻址）
+  SAX / LAX（各 4-6 种寻址）
+  SHA / SHX / SHY / SHS / LAE
+  ANC / ASR / ARR / ANE / LXA / AXS / SBC($EB)
+  全部 NOP 变体（$04 $0C $14 $1A 等 25 个）
+
+原版 NESizm 只实现了 151 个官方操作码，遇到非官方指令会执行失败。
+AccuracyCoin 的第 3-11 页专门测这些指令，原版整页失败。
+
+另修了原版的一个 SYSTEM ERROR 崩溃根源：6502 地址没有按 16 位回绕。
+  PC 是 32 位 unsigned int，取指 PC++ 不掩码，走到 $FFFF 之后就读 RAM+65536
+  有效地址 data+高字节+X/Y 同样不回绕，会越界写 accessTable 并越界读
+现在 read/readNonIO/write/writeDirect/getNonIOMem 和取指、分支、写地址
+都做了 & 0xFFFF 或 & 0xFF，行为对齐真机的 16 位地址总线。
+
+ROM 选择改为目录浏览（src/frontend.cpp）：
+  原版只扫根目录 \\fls0\*.nes，子目录里的 ROM 看不到。
+  现在列出当前目录下的文件夹和 .nes 文件，文件夹名带 /，可进入、
+  .. 回上级、Back 回主菜单。Continue 保存的是相对根目录的路径。
+  @ 开头的系统文件夹不显示。
+
+存档/读档加进度条（src/nes_savestate.cpp）：
+  按保存键/读取键（设置里可重映射的 Save State / Load State）时，
+  屏幕最上方显示进度条，完成后自动消失。进度按实际读写的字节数计算。
+
+存档位扩为 10 个并带缩略图（src/nes_savestate.cpp、src/nes_ppu.cpp、scanline_dma.cpp）：
+  按保存键或读取键打开槽位菜单，5x2 排列十格，每格显示保存时截取的
+  缩略图和 USED/EMPTY 标签。方向键选择，EXE 或 SHIFT 确认，
+  EXIT 或 AC 取消。
+  槽 0 为 .fcs，槽 1-9 为 .fc1 到 .fc9；
+  缩略图统一放在计算器存储的 \NZMPL 目录，按 ROM 主文件名存为
+  <ROM 主名>.pht、<ROM 主名>.ph1 到 <ROM 主名>.ph9（如 AccuracyCoin.pht，
+  不带 .nes），目录不存在时自动创建，缺缩略图时显示空黑格。
+  不同子目录下的同名 ROM 共用同一组缩略图文件。
+  缩略图存为 64x36 RGB565（4616 字节，含 8 字节头），菜单里 1:1 显示。
+  打开菜单时用目录扫描定位 .fcs 和 .pht，逐张读取存在的缩略图直接画到屏幕；
+  移动选择只重画旧格和新格的边框与标签圈，不重画缩略图像素，
+  按住方向键约 0.25 秒后开始连发，按下立即响应。
+  旧版 32x18 RGB332 和 64x36 RGB565 的 .pht 仍能读取，重新保存后转为新版。
+
+保存/读取 SYSTEM ERROR 修复（src/nes_savestate.cpp、src/nes_ppu.cpp、src/scanline_dma.cpp）：
+  Bfile 操作期间暂停 TMU1（TSTR bit1），读完/写完再恢复；Bfile 与用户定时器同时运行会引发 SYSTEM ERROR。
+  打开存档菜单前先关闭 ROM 文件句柄，菜单、存档、缩略图操作期间同一时刻只开一个文件，
+  结束后重新打开 ROM 并重建块地址表，避免多个句柄或子目录句柄混用触发系统异常。
+  存档整份先序列化到 RAM（32KB 缓冲），再每 4KB 一段写入根目录临时文件 NZSTMP.TMP：
+  每段打开、定位、写入、关闭，段间才刷新进度条；写完删除旧文件并改名到目标路径。
+  缩略图拼成 4616 字节一次写入根目录临时文件 NZTTMP.TMP，再改名到 \NZMPL 下的 .pht。
+  读取存档也先按 4KB 分段读入 RAM 再解析，期间不持有文件句柄。
+  保存/读取进度条直接写 VRAM 顶部 4 行并用 Bdisp_PutDisp_DD_stripe 刷新，
+  保存前先存下原像素，完成后还原，不再操作扫描线 DMA。
+  顺带修正缩略图写入返回值判断（Bfile_WriteFile_OS 返回写入后的文件位置，不是写入字节数）。
+
+返回根目录后列表为空修复（src/frontend.cpp、src/nes_savestate.cpp）：
+  目录浏览的 fileList[128] 每项带 160 字节路径，静态占用 27KB，
+  _ebss 到 0x0810DE24，64KB add-in RAM 只剩约 8.5KB 给堆和栈；
+  Bfile 调用内部本身要占约 8KB 栈，翻过目录再回根目录时栈被挤穿，
+  枚举返回异常，根目录列表变空。
+  现在目录项只存 name[48] 和 isDir，选中时用当前目录加名字现拼相对路径
+  （上限 120 字节，同时保证 LoadROM 的 romFile[128] 不溢出）。
+  frontend.o 静态数据从 27KB 降到 6.4KB，_ebss 到 0x08108E24，堆加栈余量约 28.5KB。
+  目录枚举改用 Bfile_FindFirst_NON_SMEM / Bfile_FindNext_NON_SMEM
+  （0x1DB6 / 0x1DB8，Utilities 的 getFiles 用的同一对调用、同样的 \fls0\dir\* 路径）。
+
+缩略图不显示修复（src/nes_savestate.cpp、src/frontend.cpp）：
+  目录枚举只在 FindFirst/FindNext 返回 0 或 -16 时才 Bfile_FindClose，
+  但 NON_SMEM 枚举的结束返回码不保证是 -16，搜索句柄没关掉会一直占着
+  句柄表前几位。之后打开子目录 \NZMPL 里的 .pht 就落到非首个句柄槽位，
+  按 WikiPrizm 的记录，子目录文件不在首个槽位时读取会出现异常，
+  表现为存档在、缩略图读不出来；目录来回翻也会把 16 个句柄耗光。
+  现在只要 FindFirst 返回 0 或 -16 就无条件 FindClose。
+  nes_palette.cpp 读取自定义调色板失败时补上漏掉的 Bfile_CloseFile_OS。
+
+截图键（src/nes.h、src/settings.cpp、src/frontend.cpp、src/nes_savestate.cpp、src/nes_ppu.cpp）：
+  Controls 菜单新增 Screenshot 键位，默认 F1，可像存档/读档键一样重映射。
+  游戏中按一下（按住不连发）把当前整块 384x216 屏幕存成 24 位 BMP，
+  帧末等 DMA 完成后读 VRAM，按 BGR 逐行写入 \NZMPL\<ROM 主名>_001.bmp，
+  编号自动递增不复盖已有截图；先写根目录临时文件 NZSHOT.TMP 再改名进目录，
+  Bfile 期间照旧暂停 TMU1。
+  旧配置里保存的 23 个键位仍能读入，新键使用默认值。
+
+缩略图清晰度提升（src/nes.h、src/nes_savestate.cpp、src/scanline_dma.cpp）：
+  缩略图分辨率从 32x18 提到 64x36，格式从 RGB332 改为 RGB565，
+  菜单里按 1:1 像素显示不再放大；设备端每条扫描线采样一次（每 6 行、
+  每 6 列取中心像素，共 36 行 64 列），截屏模式从 VRAM 按同样网格取。
+  文件格式版本升到 3：8 字节头（NTM + 版本 + 64x36）+ 4608 字节 RGB565。
+  旧的 v2（32x18 RGB332）读取后放大 2 倍显示，旧 v1（64x36 RGB565）
+  直接全分辨率读取。
+  菜单不再在 RAM 常驻 10 张缩略图像素，打开时逐张读文件直接画到屏幕，
+  选择移动只重画旧格和新格的边框与标签；静态 RAM 占用减少 1728 字节，
+  _ebss 到 0x081086E8，堆加栈余量约 30KB。
+
+MMC3 CHR RAM 与合卡兼容修复（src/mappers/mapper4_mmc3.cpp、src/mappers/mapper_multicart.cpp、src/nes_cart.cpp、src/nes.h、src/mappers.h）：
+  Adventure by Atari (Unl).nes 使用 mapper 4 + CHR RAM（NES 2.0 头，32KB PRG、0 CHR banks、8KB WRAM）。
+  原版 MMC3 初始化把 CHR RAM 当成 CHR ROM 走 cacheCHRBank，按 1KB 索引越界读 ROM 文件之后的数据，
+  覆盖游戏写到 CHR RAM 的图块，表现为开屏显示一个 1 之后背景一直不变、但游戏仍在运行。
+  现在 numCHRBanks == 0 时从缓存区预留 8KB 清零后直连 PPU chrPages，关闭 bDirtyChrBanks，
+  CHR bank 寄存器与 CHR 模式切换忽略，存档恢复也不再标脏；MMC3 的 IRQ 和 PRG 映射不受影响。
+  BlockRead 按实际文件大小截断并补零，BuildFileBlocks 与 loadROM 拒绝超过 4MB 的 ROM，
+  避免异常头部或超大合卡读到未初始化的块指针。
+  新增合卡常用 mapper：15（100-in-1 Contra Function 16）、59（T3H53 / 14-in-1 OK1999）
+  以及 MMC3 外置 bank 合卡变体 37、44、45、47、49、52；PRG/CHR bank 映射支持内层掩码与外层高位组合。
+
+全局黑屏回归修复（src/nes_cart.cpp，2026-12-26）：
+  BlockRead 跨 4KB 块读取时在首次拷贝后把剩余长度全部补零并直接结束循环
+  （intoMem += size; size = 0），导致每个 8KB PRG bank 后半部分全为 0，
+  所有 mapper 的 ROM 代码读坏、开 ROM 即黑屏。改为按 toRead 推进指针与长度，
+  让 while 循环继续读下一块；只有文件末尾才补零。setupMapper 同时显式清零 bDirtyChrBanks。
+
+MMC3 复位默认值与 Mapper59 地址锁存修正（src/mappers/mapper4_mmc3.cpp、src/mappers/mapper_multicart.cpp，2026-12-26）：
+  MMC3 上电时 bank data 寄存器应复位为 0,2,4,5,6,7,0,1（FCEUX MMC3RegReset），
+  特别是 $A000 对应 PRG bank 1；原先全 0 导致 $A000-$BFFF 重复 bank 0，
+  不写 MMC3 bank 寄存器的 CHR RAM 游戏（如 Adventure by Atari）代码与跳转表错位，
+  表现为显示一个 1 之后背景定住而 CPU 仍在跑。
+  14-in-1 (OK1999) 为 mapper 59 (BMC-T3H53/D1038)，寄存器编码在写入地址而非数据：
+  1... ..LD SPPp MCCC。原实现忽略 A7 的 16KB/32KB 模式位、只按 32KB 映射，
+  导致大多数游戏项跳到错误 PRG bank 黑屏，奇数 16KB bank 游戏（如 Excitebike）花屏。
+  现按规格区分 NROM-128（S=1，16KB 镜像到 $8000-$FFFF）与 NROM-256（S=0，32KB 窗口），
+  并正确处理 A3 镜像位与 A2..A0 的 8KB CHR bank。
+
+原始文件备份在 _original/。
+
+编译
+----------------------------------------
+需要一个 PrizmSDK，且 E:\Desktop\cpprizm\sdk 存在（本机已就位）。
+双击 make-DeviceRelease.bat 生成 g3a。
+make.bat 同上，clean.bat 清理，rebuild.bat 全量重建。
+
+输出：
+  NESizm+.g3a        CG50 / CG20 彩色机型
+  NESizm+_cg10.g3a   CG10 黑色菜单机型
+
+使用
+----------------------------------------
+把 g3a 放到计算器存储里，NES ROM 可以放在任意目录（包括子目录）。
+运行 NESizm+，Load ROM 进入目录浏览，选 .nes 加载。
+默认按键：方向键导航，SHIFT=A，OPTN=B，F6=Start。
+在标题页光标停在顶部时按 Start 跑全部测试并显示结果表。
+
+验证
+----------------------------------------
+非官方指令逻辑用 host 端探针逐条核对过 AccuracyCoin 的测试向量，
+24 个向量全部通过（见开发目录 research/verify_opcodes.cpp）。
+
+限制
+----------------------------------------
+AccuracyCoin 的其余测试项依赖周期级(cycle-accurate)精度：
+  CPU 假读/假写、open bus、IRQ 精确时序
+  DMC/OAM DMA 总线冲突、APU 帧计数器时序
+  PPU 逐点(dot)渲染、VBlank/NMI 精确周期、sprite 求值细节
+NESizm 是指令级 CPU + 扫描线级 PPU 架构，这些项无法通过。
+要全过 147 项需要重写为周期精确内核，CG20 的算力也难以实时运行。
+
+本项目不承诺全过，只覆盖非官方指令这一类可修复的测试项。
+
+v1.47（本次更新）
+----------------------------------------
+版本与名称
+  版本改为 v1.47。主菜单 logo 旁显示 +，系统菜单里的应用名改为 NESizm+，
+  About 页显示 NESizm+ v1.47，生成 NESizm+.g3a 与 NESizm+_cg10.g3a。
+
+存档与读档
+  状态存档补全了多 bank 寄存器、PBOUT（Prg/Chr outer 与 mask）、
+  programBanks/chrBanks/mirror、CPU IRQ 时钟与 mask、手柄 strobe 和
+  march 计数、scanline、scrollY/flipY、APU 全部标量状态，以及
+  非全零的额外 WRAM bank；Bandai 另存 256B EEPROM。
+  状态缓冲从 32KB 栈数组改为 malloc 堆分配，全部返回路径释放。
+  LoadState 原先返回 hasError 的反值，已改为成功条件判断。
+  ReadSection 增加块头、块长和段剩余字节的边界检查，内存解析不再走 8KB
+  暂存区；SaveState 失败路径和写盘循环出口都会关闭进度条。
+  槽位文件名在 ROM 名不含 . 时也能正确生成 .fcs/.ph 名称。
+  槽位快照改为先写临时文件再改名，失败不会留下半截状态文件。
+
+CPU 与 PPU 时钟
+  syncClocks 原先只从 irqClock[0] 减去 reduction，改为分别处理
+  irqClock[1]、irqClock[2]、irqClock[3]。
+  OAM DMA 按 OAMADDR 起点环绕写入，目标属性字节按硬件掩码处理。
+  MMC3 $E000 关闭 IRQ 时立即 ackIRQ，$E001 在 latch 仍有效时重新拉 IRQ。
+  MMC3 合卡补齐 IRQReached 与 rollbackClocks 处理。
+  APU 帧 IRQ 不再屏蔽 PAL，$4017 写入会更新 APU mode。
+
+电池 RAM 与 Reset
+  电池 .sav 支持最多 8 个 8KB bank（MMC5），Bandai 16/159 使用 256B
+  EEPROM 存储；先在内存中比较哈希，变化时写 .tmp 后再替换 .sav。
+  Reset 不再丢失电池存档，改为先 OnPause 写回电池，再重新加载当前 ROM。
+  Continue 路径、.sav 路径与 continueFile 扩为 128 字节并兼容旧 48 字节配置。
+  各旧 mapper 的 RAM bank 判断改为 >=1，修复非 1 bank 时短路。
+
+NES 2.0 与 Trainer
+  NES 2.0 PRG/CHR 大小按 header[9] 高半字节和 header[4]/[5] 的指数编码解析，
+  不再出现移位 0x70 的未定义行为；header[10] 低半字节为易失 RAM bank 数，
+  高半字节为 NVRAM bank 数并置电池标志；RAM bank 上限 8，避免撑爆缓存。
+  Trainer 不再拒绝加载，数据偏移计入 romDataOffset，非 Bandai 时 512 字节
+  复制到 PRG RAM 的 $7000。
+  加载不支持的 mapper 时菜单弹出失败原因，并显示具体 mapper 编号。
+
+新增 mapper
+  5 MMC5：PRG/CHR 各模式、8 个 WRAM bank 映射、CHR A/B 两组、乘法寄存器、
+  扫描线 IRQ、$6000 RAM、镜像是 4 屏模式下按现有镜像近似。
+  16/159 Bandai FCG：1KB CHR、16KB PRG、镜像、扫描线倒计时 IRQ、
+  X24C01/X24C02 串行 EEPROM 与 .sav 电池持久化。
+  21/22/23/25 VRC2/VRC4：地址线变换、PRG/CHR 窗口、扫描线 IRQ、
+  $6000 WRAM 映射。
+  24/26 VRC6：PRG/CHR 窗口、镜像、PPU dot 累加与 IRQ，mapper 26
+  额外映射 $6000 WRAM。
+  73 VRC3：16 位 PRG 窗口、16 位与 8 位 IRQ 计数模式、$6000 WRAM。
+  75 VRC1：三个 8KB PRG 窗口、4KB CHR 两组、镜像位。
+  185 CNROM 带保护：按 datareg 锁存/解锁 CHR ROM，锁定输出 0xFF，
+  并对 CHR RAM 情况保存独立 CHR RAM bank。
+  所有新 mapper 接入统一 StateLoaded 恢复映射。
+
+新增 mapper 按 NESdev wiki 重写（src/mappers/mapper_extra.cpp、src/nes.h、src/nes_cart.cpp）
+  为去掉对照 FCEUX 的参考痕迹，全部新增 mapper 按 NESdev wiki 寄存器
+  文档整体重写为独立命名空间实现（mmc5、bandai、vrc6、vrc24、vrc3、
+  vrc1、mapper185），不再沿用旧文件结构、函数名和变量名。
+  状态统一放 nes_cart::registers[32]：0-27 为各 mapper 寄存器，
+  28 为点累加器/状态暂存，30 为上次扫描线回调的 ppuClocks 戳，
+  31 为 mapper IRQ 线保持标志；存档格式不变。
+  IRQ 判定集中到 MapperIrqAsserted / MapperIrqDropOnAck /
+  MapperClockRollback 三个入口，nes_cart.cpp 不再直接读写 mapper
+  内部槽位。
+  VRC3 8 位模式按 wiki 改为溢出只重载计数器低字节、高字节保持
+  （此前对照 FCEUX 的实现是 16 位整体重载）。
+  其余 mapper 行为、寄存器编码、EEPROM 时序与修复后的旧版保持一致。
+  主机端探针直接编译真实 mapper_extra.cpp 验证 7 组 mapper 共 117 项。
+
+已知限制
+  VRC6/VRC2-4/MMC5 扩展音源不发声。
+  MMC5 扩展属性、纵向分屏/fill、8x16 角色背景/精灵独立 CHR 组、
+  ExRAM 名表用现有镜像与单组 CHR 近似。
+  VRC2/4 合卡 CHR 高位与 $C007 weirdo 行为未实现。
+  VRC6、VRC2/4 的 IRQ 计数器在现有扫描线回调里按 CPU 周期步进累加，
+  IRQ 边沿精度约一条扫描线；Bandai EEPROM 只模拟 24C01/24C02 串行
+  状态机，不含模拟时序、写周期延时和页写超时。
+  上述新增 mapper 与存档路径仅通过主机端静态/模型探针（117 项全过）
+  和交叉编译核对，尚未在真机 CG20/CG50 上逐游戏验证。

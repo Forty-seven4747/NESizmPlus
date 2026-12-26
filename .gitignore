@@ -1,0 +1,44 @@
+# Compiled Object files
+*.slo
+*.lo
+*.o
+*.obj
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Compiled Dynamic libraries
+*.so
+*.dylib
+*.dll
+
+# Fortran module files
+*.mod
+*.smod
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+*.lib
+
+# Executables
+*.exe
+*.out
+*.app
+/DeviceDebug
+/proj/WindowsSim
+/proj/*.db
+/proj/*.opendb
+/DeviceRelease/*.d
+/DeviceRelease/*.bin
+/DeviceRelease/nesizm.g3a
+/DeviceRelease/
+/NESizm+*.g3a
+/_original/
+/AccuracyCoin.nes
+/.tmp/
+
+# Prebuilt libraries needed to link
+!/lib/*.a
