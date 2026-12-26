@@ -1725,9 +1725,25 @@ bool nes_cart::SaveScreenshot() {
 	Bfile_StrToName_ncpy(tempName, shotTempFile, 255);
 	Bfile_DeleteEntry(tempName);
 
+	int shotX = 72;
+	int shotW = 240;
+	const int stretch = nesSettings.GetSetting(ST_StretchScreen);
+	if (stretch == 1) {
+		shotX = 42;
+		shotW = 300;
+	} else if (stretch == 2) {
+		shotX = 12;
+		shotW = 360;
+	}
+	shotX += nesPPU.scanlineOffset;
+	if (shotX < 0) shotX = 0;
+	if (shotX + shotW > LCD_WIDTH_PX) shotW = LCD_WIDTH_PX - shotX;
+
+	const int shotY = 0;
+	const int shotH = LCD_HEIGHT_PX;
 	const int32 headerBytes = 54;
-	const int32 rowBytes = LCD_WIDTH_PX * 3;
-	const int32 pixelBytes = rowBytes * LCD_HEIGHT_PX;
+	const int32 rowBytes = shotW * 3;
+	const int32 pixelBytes = rowBytes * shotH;
 	const int32 totalBytes = headerBytes + pixelBytes;
 
 	uint8 header[54];
@@ -1740,10 +1756,10 @@ bool nes_cart::SaveScreenshot() {
 	header[5] = (uint8)((totalBytes >> 24) & 255);
 	header[10] = 54;
 	header[14] = 40;
-	header[18] = (uint8)(LCD_WIDTH_PX & 255);
-	header[19] = (uint8)((LCD_WIDTH_PX >> 8) & 255);
-	header[22] = (uint8)(LCD_HEIGHT_PX & 255);
-	header[23] = (uint8)((LCD_HEIGHT_PX >> 8) & 255);
+	header[18] = (uint8)(shotW & 255);
+	header[19] = (uint8)((shotW >> 8) & 255);
+	header[22] = (uint8)(shotH & 255);
+	header[23] = (uint8)((shotH >> 8) & 255);
 	header[26] = 1;
 	header[28] = 24;
 	header[34] = (uint8)(pixelBytes & 255);
@@ -1782,7 +1798,7 @@ bool nes_cart::SaveScreenshot() {
 		}
 		while (filled < chunk) {
 			if (comp == 0) {
-				uint16 c = vram[(LCD_HEIGHT_PX - 1 - srcRow) * LCD_WIDTH_PX + srcCol];
+				uint16 c = vram[(shotY + shotH - 1 - srcRow) * LCD_WIDTH_PX + shotX + srcCol];
 				uint8 b = c & 31;
 				uint8 g = (c >> 5) & 63;
 				uint8 r = (c >> 11) & 31;
@@ -1793,7 +1809,7 @@ bool nes_cart::SaveScreenshot() {
 			chunkBuf[filled++] = pix[comp++];
 			if (comp == 3) {
 				comp = 0;
-				if (++srcCol == LCD_WIDTH_PX) {
+				if (++srcCol == shotW) {
 					srcCol = 0;
 					srcRow++;
 				}
