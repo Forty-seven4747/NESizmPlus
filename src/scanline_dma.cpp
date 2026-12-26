@@ -298,7 +298,8 @@ void nes_ppu::resolveScanline(int scrollOffset) {
 
 void nes_ppu::finishFrame(bool bSkippedFrame) {
 	// run frame timing
-	if (nesSettings.GetSetting(ST_Speed) != 4 && nesSettings.CheckCachedKey(NES_FASTFORWARD) == false) {
+	const int speedPercent = nesSettings.GetSpeedPercent();
+	if (nesSettings.CheckCachedKey(NES_FASTFORWARD) == false) {
 		// use TMU1 to establish time between frames
 		static unsigned int counterStart = 0x7FFFFFFF;		// max int
 		unsigned int counterRegs = 0x0004;
@@ -324,12 +325,8 @@ void nes_ppu::finishFrame(bool bSkippedFrame) {
 				simFrameTime = simFrameTime * 5 / 6;
 			}
 
-			// adjust expected sim time by various speed settings
-			switch (nesSettings.GetSetting(ST_Speed)) {
-				case 0: simFrameTime = simFrameTime * 4 / 5; break;
-				case 2: simFrameTime = simFrameTime * 10 / 9; break;
-				case 3: simFrameTime = simFrameTime * 4 / 3; break;
-			}
+			// scale expected frame time by emulation speed percent
+			simFrameTime = (simFrameTime * 100 + speedPercent / 2) / speedPercent;
 
 			// clamp speed by waiting for frame time only on rendered frames, so accumulatedSimTime
 			// is the expected amount of time needed to pass for correct speed
@@ -358,8 +355,9 @@ void nes_ppu::finishFrame(bool bSkippedFrame) {
 				}
 
 				int rtcBackup = RTC_GetTicks();
-				int maxIter = 1000;
-				while (tmu1Clocks < accumulatedSimTime && RTC_GetTicks() - rtcBackup < 10 && maxIter--) {
+				int rtcBudget = (1000 + speedPercent - 1) / speedPercent;
+				int maxIter = 100000 / speedPercent + 1000;
+				while (tmu1Clocks < accumulatedSimTime && RTC_GetTicks() - rtcBackup < rtcBudget && maxIter--) {
 					// sleep .1 milliseconds at a time til we are ready for the frame
 					CMT_Delay_micros(100);
 					tmu1Clocks = counterStart - REG_TMU_TCNT_1;

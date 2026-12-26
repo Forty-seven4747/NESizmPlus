@@ -63,11 +63,19 @@ static const char* FrameSkipOptions[] = {
 };
 
 static const char* SpeedOptions[] = {
-	"125%",
-	"100%",
-	"90%",
+	"Custom",
+	"1%",
+	"25%",
+	"50%",
 	"75%",
-	"Unclamped"
+	"100%",
+	"200%",
+	"400%"
+};
+
+// Percent of real time for each Speed option; index 0 uses customSpeed
+static const int SpeedPercents[] = {
+	0, 1, 25, 50, 75, 100, 200, 400
 };
 
 static const char* TurboKeyOptions[] = {
@@ -114,7 +122,7 @@ static SettingInfo infos[] = {
 	{ ST_AutoSave,			SG_Deprecated,	false,	0,	2,	"Auto Save",		OffOn,				""}, // decided to go with always auto SRAM save, manual state save
 	{ ST_OverClock,			SG_System,		true,   0,  3,  "Overclock",		OverclockOptions,	"Increase calculator clock speed to\nimprove performance (costs battery)"},
 	{ ST_FrameSkip,			SG_System,		true,	0,  6,	"Frame Skip",		FrameSkipOptions,	"Number of frames to skip when\ndrawing screen to improve speed"},
-	{ ST_Speed,				SG_System,		true,	1,	5,	"Speed",			SpeedOptions,		"Desired emulation speed"},
+	{ ST_Speed,				SG_System,		true,	5,	8,	"Speed",			SpeedOptions,		"Desired emulation speed 1-400%.\nEXE on Custom types a value, SHIFT cycles."},
 	{ ST_TwoPlayer,			SG_Deprecated,	false,	0,	2,	"2 Player Mode",	OffOn,				""}, // to use 2 players, just define 2nd player keys
 	{ ST_TurboSetting,		SG_Controls,	true,	2,	5,	"Turbo Key",		TurboKeyOptions,	"Repeat speed of key presses\nwhen using a turbo key."},
 	{ ST_Palette,			SG_Video,		true,	0,	4,	"Palette",			PaletteOptions,		""},
@@ -158,6 +166,7 @@ bool EmulatorSettings::GetSettingAvailable(SettingType setting) {
 
 void EmulatorSettings::SetDefaults() {
 	memset(this, 0, sizeof(EmulatorSettings));
+	customSpeed = 100;
 
 	// by default P2 is unmapped
 	keyMap[NES_P1_A] = 78;			// SHIFT
@@ -194,6 +203,32 @@ void EmulatorSettings::IncSetting(SettingType type) {
 	if (values[type] >= infos[type].numValues) {
 		values[type] = 0;
 	}
+}
+
+void EmulatorSettings::SetSetting(SettingType type, int value) {
+	if (value >= 0 && value < infos[type].numValues) {
+		values[type] = (uint8)value;
+	}
+}
+
+void EmulatorSettings::SetCustomSpeed(int percent) {
+	if (percent < 1) percent = 1;
+	if (percent > 400) percent = 400;
+	customSpeed = (uint16)percent;
+}
+
+int EmulatorSettings::GetSpeedPercent() const {
+	int index = values[ST_Speed];
+	if (index == 0) {
+		int percent = customSpeed;
+		if (percent < 1) percent = 1;
+		if (percent > 400) percent = 400;
+		return percent;
+	}
+	if (index >= 8) {
+		return 100;
+	}
+	return SpeedPercents[index];
 }
 
 static const char* settingsDir = "Nesizm";
@@ -261,6 +296,16 @@ void EmulatorSettings::Load() {
 				memcpy(&faqPosition, &contents[cur], 4);
 				cur += 4;
 			}
+
+			// load custom speed if present
+			if (cur <= len - 2) {
+				uint16 storedSpeed = 0;
+				memcpy(&storedSpeed, &contents[cur], 2);
+				cur += 2;
+				if (storedSpeed >= 1 && storedSpeed <= 400) {
+					customSpeed = storedSpeed;
+				}
+			}
 		}
 	}
 
@@ -309,6 +354,9 @@ void EmulatorSettings::Save() {
 
 	memcpy(&contents[size], &faqPosition, 4);
 	size += 4;
+
+	memcpy(&contents[size], &customSpeed, 2);
+	size += 2;
 
 	while (size % 4 != 0) size++;
 	DebugAssert(size < 256);

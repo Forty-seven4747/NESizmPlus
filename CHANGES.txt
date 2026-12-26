@@ -212,6 +212,16 @@ NES 2.0 与 Trainer
   复制到 PRG RAM 的 $7000。
   加载不支持的 mapper 时菜单弹出失败原因，并显示具体 mapper 编号。
 
+速度选项 1%-400% 与自定义（src/settings.cpp、src/settings.h、src/frontend.cpp、src/scanline_dma.cpp）：
+  Speed 选项改为 Custom、1%、25%、50%、75%、100%、200%、400%，默认 100%。
+  选中 Custom 时弹出数字输入框（0-9 键入、DEL 退格、AC 清空、EXE 确认、
+  EXIT 返回，范围 1-400，未输入数字直接 EXE 保持原自定义值），
+  菜单行显示为 Custom 120% 这样的实际百分比。
+  自定义百分比保存在 Settings 文件末尾 2 字节（旧文件缺省为 100）。
+  帧同步按 simFrameTime*100/percent 计算，低百分比时按比例放宽等待上限；
+  自定义速度下按 EXE 重新输入，按 SHIFT 切到下一个预设。
+  移除原 125%/90%/Unclamped 档位，快进键仍忽略限速。
+
 新增 mapper
   5 MMC5：PRG/CHR 各模式、8 个 WRAM bank 映射、CHR A/B 两组、乘法寄存器、
   扫描线 IRQ、$6000 RAM、镜像是 4 屏模式下按现有镜像近似。

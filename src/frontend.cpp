@@ -476,9 +476,98 @@ static bool OptionsBack(MenuOption* forOption, int key) {
 	return false;
 }
 
+static void Option_DrawCustomSpeedDialog(int percent, bool typed) {
+	PrizmImage::Draw_GradientRect(70, 73, 244, 69, 0b0000000011100000, COLOR_BLACK);
+	PrizmImage::Draw_BorderRect(71, 74, 242, 67, 2, COLOR_AQUAMARINE);
+
+	const char* title = "Custom Speed (1-400%)";
+	int32 titleWidth = CalcType_Width(&arial_small, title);
+	CalcType_Draw(&arial_small, title, 192 - titleWidth / 2, 82, COLOR_WHITE, 0, 0);
+
+	char valueText[16];
+	sprintf(valueText, "%d%%", percent);
+	int32 valueWidth = CalcType_Width(&commodore, valueText);
+	CalcType_Draw(&commodore, valueText, 192 - valueWidth / 2, 99, typed ? COLOR_WHITE : COLOR_GRAY, 0, 0);
+
+	const char* hint = typed ? "EXE OK  DEL Erase  AC Clear" : "Type digits    EXIT Back";
+	int32 hintWidth = CalcType_Width(&arial_small, hint);
+	CalcType_Draw(&arial_small, hint, 192 - hintWidth / 2, 123, COLOR_AQUAMARINE, 0, 0);
+
+	Bdisp_PutDisp_DD_stripe(73, 73 + 70);
+}
+
+static int PromptCustomSpeed() {
+	int value = 0;
+	bool typed = false;
+	int result = 0;
+
+	while (true) {
+		Option_DrawCustomSpeedDialog(typed ? value : nesSettings.customSpeed, typed);
+
+		int key = 0;
+		GetKey(&key);
+		EnableStatusArea(3);
+
+		if (key >= KEY_CHAR_0 && key <= KEY_CHAR_9) {
+			int digit = key - KEY_CHAR_0;
+			int next = value * 10 + digit;
+			if ((typed || digit != 0) && next <= 400) {
+				value = next;
+				typed = true;
+			}
+		} else if (key == KEY_CTRL_DEL || key == KEY_CTRL_AC) {
+			value /= 10;
+			typed = (value != 0);
+		} else if (key == KEY_CTRL_EXE || key == KEY_CTRL_SHIFT) {
+			if (typed && value >= 1 && value <= 400) {
+				result = value;
+				break;
+			} else if (!typed && key == KEY_CTRL_EXE) {
+				result = 0;
+				break;
+			}
+		} else if (key == KEY_CTRL_EXIT || key == KEY_CTRL_MENU || key == KEY_CTRL_OPTN) {
+			result = 0;
+			break;
+		}
+	}
+
+	while (findKey() != 0) {}
+	return result;
+}
+
 static bool Option_Any(MenuOption* forOption, int key) {
 	if (isSelectKey(key)) {
-		nesSettings.IncSetting((SettingType)forOption->extraData);
+		SettingType type = (SettingType)forOption->extraData;
+		if (type == ST_Speed) {
+			int cur = nesSettings.GetSetting(ST_Speed);
+			int count = EmulatorSettings::GetNumValues(ST_Speed);
+
+			// EXE on Custom opens the keypad; SHIFT cycles on to the next preset
+			if (cur == 0 && key == KEY_CTRL_EXE) {
+				int entered = PromptCustomSpeed();
+				if (entered >= 1 && entered <= 400) {
+					nesSettings.SetCustomSpeed(entered);
+				}
+				return true;
+			}
+
+			int next = cur + 1;
+			if (next >= count) next = 0;
+
+			if (next == 0) {
+				int entered = PromptCustomSpeed();
+				if (entered >= 1 && entered <= 400) {
+					nesSettings.SetCustomSpeed(entered);
+				}
+				nesSettings.SetSetting(ST_Speed, 0);
+			} else {
+				nesSettings.SetSetting(ST_Speed, next);
+			}
+			return true;
+		}
+
+		nesSettings.IncSetting(type);
 		return true;
 	}
 
@@ -510,7 +599,14 @@ static void renderPalette() {
 
 static void Option_Detail(MenuOption* forOption, int x, int y, int textColor, bool bSelected) {
 	SettingType type = (SettingType) forOption->extraData;
-	const char* settingValue = EmulatorSettings::GetSettingValueName(type, nesSettings.GetSetting(type));
+	char customText[24];
+	const char* settingValue;
+	if (type == ST_Speed && nesSettings.GetSetting(type) == 0) {
+		sprintf(customText, "Custom %d%%", nesSettings.GetSpeedPercent());
+		settingValue = customText;
+	} else {
+		settingValue = EmulatorSettings::GetSettingValueName(type, nesSettings.GetSetting(type));
+	}
 	DebugAssert(settingValue);
 	PrintOptionDetail(settingValue, x, y, textColor);
 
