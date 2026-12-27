@@ -1,4 +1,4 @@
-﻿NESizm+
+NESizm+
 ========================================
 
 基于 tswilliamson 的 NESizm 源码，补全了 6502 非官方操作码，
@@ -188,6 +188,10 @@ v1.47（本次更新）
   暂存区；SaveState 失败路径和写盘循环出口都会关闭进度条。
   槽位文件名在 ROM 名不含 . 时也能正确生成 .fcs/.ph 名称。
   槽位快照改为先写临时文件再改名，失败不会留下半截状态文件。
+  读档前存档菜单已关闭 ROM 句柄并做过目录扫描和缩略图读取，块地址表
+  随之失效；LoadState 读完状态文件后重新打开 ROM 并调用 BuildFileBlocks
+  重建块表，再执行 FlushCache / CommitChrBanks / StateLoaded，避免 mapper
+  同步经失效块指针读 ROM 触发 SYSTEM Error。
 
 CPU 与 PPU 时钟
   syncClocks 原先只从 irqClock[0] 减去 reduction，改为分别处理
