@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "imageDraw.h"
 #include "calctype/fonts/arial_small/arial_small.h"
+#include "calctype/fonts/consolas_intl/consolas_intl.h"
 
 #include "tmu.h"
 
@@ -1485,6 +1486,15 @@ static void FormatTimestamp(uint32 timestamp, char* out) {
 	sprintf(out, "%02d/%02d %02d:%02d", month, day, hour, minute);
 }
 
+static void FormatTimestampFull(uint32 timestamp, char* out) {
+	int minute = timestamp & 0x3F;
+	int hour = (timestamp >> 6) & 0x1F;
+	int day = (timestamp >> 11) & 0x1F;
+	int month = (timestamp >> 16) & 0x0F;
+	int year = ((timestamp >> 20) & 0xFF) + 2000;
+	sprintf(out, "%04d-%02d-%02d %02d:%02d", year, month, day, hour, minute);
+}
+
 static inline uint16 thumb332ToRgb565(uint8 p) {
 	uint16 r = (p >> 5) & 7;
 	uint16 g = (p >> 2) & 7;
@@ -1948,9 +1958,13 @@ static void DrawStateCellFrame(int i, bool selected, bool used) {
 		PrizmImage::Draw_BorderRect(cellX - 1, thumbY - 1, THUMB_DISP_W + 2, THUMB_DISP_H + 2, 1, 0x4A69);
 	}
 	char text[24];
-	sprintf(text, "%d %s", i, used ? "USED" : "EMPTY");
-	int tw = CalcType_Width(&arial_small, text);
-	CalcType_Draw(&arial_small, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 39, selected ? COLOR_WHITE : COLOR_DARKGRAY, 0, 0);
+	if (used && stateTimes[i]) {
+		sprintf(text, "%d USED %d", i, ((stateTimes[i] >> 20) & 0xFF) + 2000);
+	} else {
+		sprintf(text, "%d %s", i, used ? "USED" : "EMPTY");
+	}
+	int tw = CalcType_Width(&consolas_intl, text);
+	CalcType_Draw(&consolas_intl, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 39, selected ? COLOR_WHITE : COLOR_DARKGRAY, 0, 0);
 	if (used && stateTimes[i]) {
 		FormatTimestamp(stateTimes[i], text);
 		tw = CalcType_Width(&arial_small, text);
@@ -2086,8 +2100,8 @@ int nes_cart::SelectStateSlot(bool bSave) {
 				char line2[32];
 				sprintf(line1, "Overwrite slot %d?", selected);
 				if (stateTimes[selected]) {
-					char stamp[16];
-					FormatTimestamp(stateTimes[selected], stamp);
+					char stamp[24];
+					FormatTimestampFull(stateTimes[selected], stamp);
 					sprintf(line2, "Saved %s", stamp);
 				} else {
 					strcpy(line2, "The old save will be replaced");
