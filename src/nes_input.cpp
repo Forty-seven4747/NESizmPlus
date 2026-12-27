@@ -26,11 +26,75 @@ unsigned int buttonMarch1 = 0;
 unsigned int buttonMarch2 = 0;
 bool isDown[NES_MAX_KEYS];
 
-void input_cacheKeys() {
+#define INPUT_QUEUE_SIZE 16
+
+static unsigned char inputQueue[NES_MAX_KEYS][INPUT_QUEUE_SIZE];
+static unsigned char inputQueueHead[NES_MAX_KEYS];
+static unsigned char inputQueueTail[NES_MAX_KEYS];
+static unsigned char inputQueueCount[NES_MAX_KEYS];
+static bool inputPolledDown[NES_MAX_KEYS];
+
+static bool isGameInputButton(int buttonNo) {
+	return (buttonNo <= NES_P1_TURBO_B) || (buttonNo >= NES_P2_A && buttonNo <= NES_P2_RIGHT);
+}
+
+static void enqueueInputEvent(int buttonNo, bool down) {
+	if (inputQueueCount[buttonNo] >= INPUT_QUEUE_SIZE) {
+		inputQueueHead[buttonNo] = (inputQueueHead[buttonNo] + 1) % INPUT_QUEUE_SIZE;
+		inputQueueCount[buttonNo]--;
+	}
+	inputQueue[buttonNo][inputQueueTail[buttonNo]] = down ? 1 : 0;
+	inputQueueTail[buttonNo] = (inputQueueTail[buttonNo] + 1) % INPUT_QUEUE_SIZE;
+	inputQueueCount[buttonNo]++;
+}
+
+void input_pollKeys() {
 	for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
+		if (!isGameInputButton(buttonNo)) {
+			continue;
+		}
 		int keyCode = nesSettings.keyMap[buttonNo];
-		if (keyCode) {
-			isDown[buttonNo] = keyDown_fast(keyCode);
+		bool down = keyCode ? keyDown_fast(keyCode) : false;
+		if (down != inputPolledDown[buttonNo]) {
+			inputPolledDown[buttonNo] = down;
+			enqueueInputEvent(buttonNo, down);
+		}
+	}
+}
+
+static void consumeInputEvent(int buttonNo) {
+	if (inputQueueCount[buttonNo] == 0) {
+		return;
+	}
+	isDown[buttonNo] = inputQueue[buttonNo][inputQueueHead[buttonNo]] != 0;
+	inputQueueHead[buttonNo] = (inputQueueHead[buttonNo] + 1) % INPUT_QUEUE_SIZE;
+	inputQueueCount[buttonNo]--;
+}
+
+void input_resetGameInput() {
+	for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
+		if (!isGameInputButton(buttonNo)) {
+			continue;
+		}
+		isDown[buttonNo] = false;
+		inputQueueHead[buttonNo] = 0;
+		inputQueueTail[buttonNo] = 0;
+		inputQueueCount[buttonNo] = 0;
+		inputPolledDown[buttonNo] = false;
+	}
+}
+
+void input_cacheKeys() {
+	input_pollKeys();
+
+	for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
+		if (isGameInputButton(buttonNo)) {
+			consumeInputEvent(buttonNo);
+		} else {
+			int keyCode = nesSettings.keyMap[buttonNo];
+			if (keyCode) {
+				isDown[buttonNo] = keyDown_fast(keyCode);
+			}
 		}
 	}
 

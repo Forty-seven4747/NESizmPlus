@@ -6,7 +6,6 @@
 #include "settings.h"
 #include "imageDraw.h"
 #include "calctype/fonts/arial_small/arial_small.h"
-#include "calctype/fonts/consolas_intl/consolas_intl.h"
 
 #include "tmu.h"
 
@@ -1487,6 +1486,13 @@ static void FormatTimestamp(uint32 timestamp, char* out) {
 	sprintf(out, "%02d/%02d/%02d %02d:%02d", month, day, year % 100, hour, minute);
 }
 
+static void FormatTimestampDate(uint32 timestamp, char* out) {
+	int day = (timestamp >> 11) & 0x1F;
+	int month = (timestamp >> 16) & 0x0F;
+	int year = ((timestamp >> 20) & 0xFF) + 2000;
+	sprintf(out, "%02d/%02d/%02d", month, day, year % 100);
+}
+
 static inline uint16 thumb332ToRgb565(uint8 p) {
 	uint16 r = (p >> 5) & 7;
 	uint16 g = (p >> 2) & 7;
@@ -1912,7 +1918,7 @@ static void FillThumbArea(int x, int y, uint16 color) {
 }
 
 static int StateCellX(int i) {
-	return 16 + (i % 5) * 72;
+	return 20 + (i % 5) * 70;
 }
 
 static int StateCellY(int i) {
@@ -1954,9 +1960,9 @@ static void DrawStateCellFrame(int i, bool selected, bool used) {
 	int tw = CalcType_Width(&arial_small, text);
 	CalcType_Draw(&arial_small, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 39, selected ? COLOR_WHITE : COLOR_DARKGRAY, 0, 0);
 	if (used && stateTimes[i]) {
-		FormatTimestamp(stateTimes[i], text);
-		tw = CalcType_Width(&consolas_intl, text);
-		CalcType_Draw(&consolas_intl, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 51, COLOR_LIGHTGRAY, 0, 0);
+		FormatTimestampDate(stateTimes[i], text);
+		tw = CalcType_Width(&arial_small, text);
+		CalcType_Draw(&arial_small, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 51, COLOR_LIGHTGRAY, 0, 0);
 	}
 }
 

@@ -1161,6 +1161,7 @@ void nes_frontend::Run() {
 }
 
 void nes_frontend::RunGameLoop() {
+	input_resetGameInput();
 	while (!shouldExit) {
 		cpu6502_Step();
 		if (mainCPU.clocks >= mainCPU.ppuClocks) nesPPU.step();
@@ -1201,6 +1202,7 @@ void nes_frontend::ResetPressed() {
 			nesCart.OnPause();
 			if (LoadROM(curRom, false)) {
 				nesSettings.SetContinueFile(curRom[0] == '\\' && strncmp(curRom, "\\\\fls0\\", 7) == 0 ? curRom + 7 : curRom);
+				input_resetGameInput();
 			} else {
 				DrawInfoBox("Reset Failed", nesCart.loadError, "Press any key");
 			}

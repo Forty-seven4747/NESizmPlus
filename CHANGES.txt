@@ -272,8 +272,8 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
   保存时选中已用槽位先弹覆盖确认，确认后先重绘菜单让提示消失再开始存档，
   取消后回到槽位菜单；选中槽位的时间戳也会显示在覆盖确认里。缩略图格式升到 v4，8 字节头后增加 4 字节保存时间
   （RTC_GetDateTime BCD 年月日时分），槽位状态行显示 `0 USED`，
-  日期行显示 `MM/DD/YY HH:MM`（两位年份在日期右边，时间在右）；
-  槽位列距 72px 以容纳 70px 时间戳，覆盖确认同样显示 `MM/DD/YY HH:MM`；
+  日期行只显示 `MM/DD/YY`（两位年份在日期右边，不显示时间）；
+  覆盖确认显示 `MM/DD/YY HH:MM`；
   旧 v1/v2/v3 缩略图仍可加载但不显示时间戳。SaveState 失败时不再写缩略图。
   时间戳通过新增的 RTC_GetDateTime 系统调用包装获取（syscall 0x11E2），
   键值表补 KEY_PRGM_DEL = 44。
@@ -289,6 +289,13 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
   存档进度条从状态序列化到内存开始显示，序列化与写盘各计一半；
   读档进度条把读取文件和解析状态各计一半，读完后不再立刻满格。
   存档完成后进度条至少停留约 0.125 秒，避免小状态一闪而过。
+
+低速输入缓冲（src/nes_input.cpp、src/scanline_dma.cpp、src/frontend.cpp、src/nes.h）：
+  游戏按钮改为按真实时间采样：等帧循环里约每 100µs 调用 input_pollKeys()，
+  物理按键状态变化进入每键 16 事件的环形队列，每帧每键取一个事件更新
+  isDown，低速时快速点按不会因按帧采样而漏掉。每次进入游戏循环和复位
+  清空游戏按键队列，菜单/存档等功能键仍按帧读取。游戏本身每帧只处理一次
+  输入，所以低速下游戏响应仍受帧率限制，但按键不会丢。
 
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。

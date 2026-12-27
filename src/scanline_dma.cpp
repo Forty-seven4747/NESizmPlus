@@ -363,6 +363,7 @@ void nes_ppu::finishFrame(bool bSkippedFrame) {
 					tmu1Clocks = counterStart - REG_TMU_TCNT_1;
 
 					condSoundUpdate();
+					input_pollKeys();
 				}
 
 				accumulatedSimTime = 0;

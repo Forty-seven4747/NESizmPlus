@@ -711,6 +711,8 @@ extern nes_apu nesAPU;
 void input_Initialize();
 
 void input_cacheKeys();
+void input_pollKeys();
+void input_resetGameInput();
 
 void input_writeStrobe(unsigned char value);
 
