@@ -49,6 +49,9 @@ static void enqueueInputEvent(int buttonNo, bool down) {
 }
 
 void input_pollKeys() {
+	if (nesSettings.GetEffectiveSpeedPercent() >= 100) {
+		return;
+	}
 	for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
 		if (!isGameInputButton(buttonNo)) {
 			continue;
@@ -85,12 +88,23 @@ void input_resetGameInput() {
 }
 
 void input_cacheKeys() {
-	input_pollKeys();
+	if (nesSettings.GetEffectiveSpeedPercent() < 100) {
+		input_pollKeys();
 
-	for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
-		if (isGameInputButton(buttonNo)) {
-			consumeInputEvent(buttonNo);
-		} else {
+		for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
+			if (isGameInputButton(buttonNo)) {
+				consumeInputEvent(buttonNo);
+			} else {
+				int keyCode = nesSettings.keyMap[buttonNo];
+				if (keyCode) {
+					isDown[buttonNo] = keyDown_fast(keyCode);
+				}
+			}
+		}
+	} else {
+		input_resetGameInput();
+
+		for (int buttonNo = 0; buttonNo < NES_MAX_KEYS; buttonNo++) {
 			int keyCode = nesSettings.keyMap[buttonNo];
 			if (keyCode) {
 				isDown[buttonNo] = keyDown_fast(keyCode);

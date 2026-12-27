@@ -1489,8 +1489,16 @@ static void FormatTimestamp(uint32 timestamp, char* out) {
 static void FormatTimestampDate(uint32 timestamp, char* out) {
 	int day = (timestamp >> 11) & 0x1F;
 	int month = (timestamp >> 16) & 0x0F;
-	int year = ((timestamp >> 20) & 0xFF) + 2000;
-	sprintf(out, "%02d/%02d/%02d", month, day, year % 100);
+	int year = ((timestamp >> 20) & 0xFF) % 100;
+	out[0] = (char)('0' + month / 10);
+	out[1] = (char)('0' + month % 10);
+	out[2] = '/';
+	out[3] = (char)('0' + day / 10);
+	out[4] = (char)('0' + day % 10);
+	out[5] = '/';
+	out[6] = (char)('0' + year / 10);
+	out[7] = (char)('0' + year % 10);
+	out[8] = '\0';
 }
 
 static inline uint16 thumb332ToRgb565(uint8 p) {
