@@ -252,12 +252,30 @@ int EmulatorSettings::GetEffectiveSpeedPercent() const {
 static const char* settingsDir = "Nesizm";
 static const char* settingsFile = "Settings";
 
+static bool RecentFileExists(const char* relPath) {
+	if (!relPath || !relPath[0]) {
+		return false;
+	}
+	char full[160];
+	strncpy(full, "\\\\fls0\\", sizeof(full) - 1);
+	full[sizeof(full) - 1] = 0;
+	strncat(full, relPath, sizeof(full) - 8);
+	unsigned short name[256];
+	Bfile_StrToName_ncpy(name, full, 255);
+	int file = Bfile_OpenFile_OS(name, READ, 0);
+	if (file < 0) {
+		return false;
+	}
+	Bfile_CloseFile_OS(file);
+	return true;
+}
+
 void EmulatorSettings::Load() {
 	SetDefaults();
 
 	int len = 0;
-	if (!MCSGetDlen2((unsigned char*)settingsDir, (unsigned char*)settingsFile, &len) && len > 0 && len < 256) {
-		uint8 contents[256];
+	if (!MCSGetDlen2((unsigned char*)settingsDir, (unsigned char*)settingsFile, &len) && len > 0 && len < 1024) {
+		uint8 contents[1024];
 
 		if (!MCSGetData1(0, len, &contents[0])) {
 			int cur = 0;
@@ -280,7 +298,6 @@ void EmulatorSettings::Load() {
 				}
 			}
 
-			// if a continue file is specified, validate that it still exists
 			int remain = len - cur;
 			if (remain >= 128) {
 				memcpy(continueFile, &contents[cur], 128);
@@ -290,23 +307,6 @@ void EmulatorSettings::Load() {
 				memcpy(continueFile, &contents[cur], 48);
 				continueFile[47] = 0;
 				cur += 48;
-			}
-			if (continueFile[0]) {
-				continueFile[127] = 0;
-				char romFile[160];
-				strncpy(romFile, "\\\\fls0\\", sizeof(romFile) - 1);
-				romFile[sizeof(romFile) - 1] = 0;
-				strncat(romFile, continueFile, sizeof(romFile) - 8);
-
-				unsigned short romName[256];
-				Bfile_StrToName_ncpy(romName, romFile, 255);
-
-				int file = Bfile_OpenFile_OS(romName, READ, 0);
-				if (file < 0) {
-					continueFile[0] = 0;
-				} else {
-					Bfile_CloseFile_OS(file);
-				}
 			}
 
 			// load faqOffset if in this version
@@ -322,6 +322,48 @@ void EmulatorSettings::Load() {
 				cur += 2;
 				if (storedSpeed >= 1 && storedSpeed <= 400) {
 					customSpeed = storedSpeed;
+				}
+			}
+
+			if (cur <= len - (int)sizeof(recentFiles)) {
+				memcpy(recentFiles, &contents[cur], sizeof(recentFiles));
+				cur += sizeof(recentFiles);
+			}
+			for (int i = 0; i < 4; i++) {
+				recentFiles[i][127] = 0;
+			}
+
+			char valid[MAX_RECENT_FILES][128];
+			int validCount = 0;
+			if (continueFile[0] && RecentFileExists(continueFile)) {
+				strncpy(valid[validCount], continueFile, 127);
+				valid[validCount][127] = 0;
+				validCount++;
+			}
+			for (int i = 0; i < 4 && validCount < MAX_RECENT_FILES; i++) {
+				if (!recentFiles[i][0] || !RecentFileExists(recentFiles[i])) {
+					continue;
+				}
+				bool duplicate = false;
+				for (int j = 0; j < validCount; j++) {
+					if (strcmp(valid[j], recentFiles[i]) == 0) {
+						duplicate = true;
+						break;
+					}
+				}
+				if (duplicate) {
+					continue;
+				}
+				strncpy(valid[validCount], recentFiles[i], 127);
+				valid[validCount][127] = 0;
+				validCount++;
+			}
+			memset(continueFile, 0, sizeof(continueFile));
+			memset(recentFiles, 0, sizeof(recentFiles));
+			if (validCount > 0) {
+				strncpy(continueFile, valid[0], 127);
+				for (int i = 1; i < validCount; i++) {
+					strncpy(recentFiles[i - 1], valid[i], 127);
 				}
 			}
 		}
@@ -343,15 +385,52 @@ const char* EmulatorSettings::GetContinueFile() {
 }
 
 void EmulatorSettings::SetContinueFile(const char* romFile) {
-	if (romFile && strlen(romFile) < sizeof(continueFile)) {
-		strcpy(continueFile, romFile);
+	if (romFile && romFile[0] && strlen(romFile) < sizeof(continueFile)) {
+		AddRecentFile(romFile);
 	} else {
 		continueFile[0] = 0;
 	}
 }
 
+const char* EmulatorSettings::GetRecentFile(int index) const {
+	if (index == 0) {
+		return continueFile[0] ? continueFile : 0;
+	}
+	if (index < 1 || index >= MAX_RECENT_FILES) {
+		return 0;
+	}
+	if (recentFiles[index - 1][0]) {
+		return recentFiles[index - 1];
+	}
+	return 0;
+}
+
+void EmulatorSettings::AddRecentFile(const char* romFile) {
+	if (!romFile || !romFile[0] || strlen(romFile) >= sizeof(continueFile)) {
+		return;
+	}
+	char target[128];
+	strncpy(target, romFile, sizeof(target) - 1);
+	target[sizeof(target) - 1] = 0;
+	if (strcmp(continueFile, target) == 0) {
+		return;
+	}
+	int pos = 3;
+	for (int i = 0; i < 4; i++) {
+		if (strcmp(recentFiles[i], target) == 0) {
+			pos = i;
+			break;
+		}
+	}
+	for (int i = pos; i > 0; i--) {
+		strcpy(recentFiles[i], recentFiles[i - 1]);
+	}
+	strcpy(recentFiles[0], continueFile);
+	strcpy(continueFile, target);
+}
+
 void EmulatorSettings::Save() {
-	uint8 contents[256];
+	uint8 contents[1024];
 	memset(contents, 0, sizeof(contents));
 	int32 size = 1;
 	contents[0] = 0;
@@ -376,9 +455,12 @@ void EmulatorSettings::Save() {
 	memcpy(&contents[size], &customSpeed, 2);
 	size += 2;
 
+	memcpy(&contents[size], recentFiles, sizeof(recentFiles));
+	size += sizeof(recentFiles);
+
 	while (size % 4 != 0) size++;
-	DebugAssert(size < 256);
-	if (size > 256) return;
+	DebugAssert(size < (int)sizeof(contents));
+	if (size > (int)sizeof(contents)) return;
 
 	MCS_CreateDirectory((unsigned char*)settingsDir);
 	MCS_WriteItem((unsigned char*)settingsDir, (unsigned char*)settingsFile, 0, size, (int)(&contents[0]));

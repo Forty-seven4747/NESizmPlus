@@ -157,6 +157,7 @@
 #define KEY_SHIFT_RIGHT     30063
 
 #define KEY_PRGM_ACON 10
+#define KEY_PRGM_DEL 44
 #define KEY_PRGM_DOWN 37
 #define KEY_PRGM_EXIT 47
 #define KEY_PRGM_F1 79

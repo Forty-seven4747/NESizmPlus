@@ -18,9 +18,13 @@ Default keys (remappable in Settings > Controls):
 
 Pressing Fast Forward opens the custom speed prompt. The entered speed applies only until the game is exited and does not change the Speed setting.
 
+The main menu lists the five most recently played ROMs. Selecting the ROM of the paused game resumes it; selecting another recent ROM loads it from the start.
+
 ## Saves
 
 - Ten save slots per ROM (0-9). Slot 0 uses `.fcs`, slots 1-9 use `.fc1`-`.fc9`. Thumbnails go to `\NZMPL\<rom name>.pht` / `.ph1`-`.ph9`.
+- In the slot menu, DEL deletes the selected slot after confirmation. Saving to a used slot asks before overwriting.
+- New saves store their date and time in the thumbnail header and show it under the slot as `MM/DD HH:MM`; older thumbnails have no timestamp.
 - Screenshots (F1) save a BMP of the screen to `\NZMPL`.
 - Battery backed RAM is written to a `.sav` next to the ROM (up to eight 8 KB banks; Bandai 16/159 use a 256-byte EEPROM `.sav`).
 - Save states are mostly compatible with FCEUX when compression is disabled there.

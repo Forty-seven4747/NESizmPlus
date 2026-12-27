@@ -86,19 +86,12 @@ static void PrintOptionDetail(const char* text, int x, int y, int textColor) {
 	CalcType_Draw(&commodore, text, x + 150, y, textColor, 0, 0);
 }
 
-extern MenuOption mainOptions[];
 extern MenuOption optionTree[];
 extern MenuOption remapOptions[];
 
-static bool Continue_Selected(MenuOption* forOption, int key) {
-	if (isSelectKey(key)) {
-		nesFrontend.gotoGame = true;
-		nesCart.OnContinue();
-		return true;
-	}
-
-	return false;
-}
+static char recentMenuNames[MAX_RECENT_FILES][64];
+static MenuOption mainMenuOptions[MAX_RECENT_FILES + 4];
+static bool RecentROM_Selected(MenuOption* forOption, int key);
 
 static char browseDir[112];		// empty = root, otherwise path relative to fls0
 static const int MAX_REL_PATH = 120;
@@ -312,11 +305,27 @@ static bool ROMFile_Selected(MenuOption* forOption, int key) {
 	return false;
 }
 
-static bool ContinueFromMenu_Selected(MenuOption* forOption, int key) {
+static bool IsCurrentRomPath(const char* relPath) {
+	if (!nesCart.romFile[0]) {
+		return false;
+	}
+	const char* cur = nesCart.romFile;
+	if (strncmp(cur, "\\\\fls0\\", 7) == 0) {
+		cur += 7;
+	}
+	return strcmp(cur, relPath) == 0;
+}
+
+static bool RecentROM_Selected(MenuOption* forOption, int key) {
 	if (isSelectKey(key)) {
-		const char* contFile = nesSettings.GetContinueFile();
-		if (contFile && contFile[0]) {
-			LoadROMFile(contFile, false);
+		const char* relPath = nesSettings.GetRecentFile(forOption->extraData);
+		if (relPath && relPath[0]) {
+			if (IsCurrentRomPath(relPath)) {
+				nesFrontend.gotoGame = true;
+				nesCart.OnContinue();
+			} else {
+				LoadROMFile(relPath, true);
+			}
 		}
 		nesFrontend.SetMainMenu();
 		return true;
@@ -1006,36 +1015,53 @@ void nes_frontend::Render() {
 }
 
 void nes_frontend::SetMainMenu() {
-	currentOptions = mainOptions;
-	numOptions = 5;
-	selectedOption = 0;
-
-	if (nesCart.romFile[0] == 0) {
-		// no ROM loaded, check for continue in settings
-		if (nesSettings.GetContinueFile()) {
-			mainOptions[0].disabled = false;
-			mainOptions[2].disabled = false;
-			mainOptions[0].OnKey = ContinueFromMenu_Selected;
-			mainOptions[0].extraData = 0;
-
-			static char continueText[80];
-			const char* contPath = nesSettings.GetContinueFile();
-			const char* contBase = strrchr(contPath, '\\');
-			contBase = contBase ? contBase + 1 : contPath;
-			strcpy(continueText, "Load ");
-			strncat(continueText, contBase, sizeof(continueText) - 6);
-			mainOptions[0].name = continueText;
-		} else {
-			mainOptions[0].disabled = true;
-			mainOptions[2].disabled = true;
-			selectedOption = 1;
+	int count = 0;
+	for (int i = 0; i < MAX_RECENT_FILES; i++) {
+		const char* path = nesSettings.GetRecentFile(i);
+		if (!path || !path[0]) {
+			continue;
 		}
-	} else {
-		mainOptions[0].disabled = false;
-		mainOptions[2].disabled = false;
-		mainOptions[0].OnKey = Continue_Selected;
-		mainOptions[0].name = "Continue";
+		const char* base = strrchr(path, '\\');
+		base = base ? base + 1 : path;
+		strncpy(recentMenuNames[count], base, sizeof(recentMenuNames[count]) - 1);
+		recentMenuNames[count][sizeof(recentMenuNames[count]) - 1] = 0;
+		MenuOption* opt = &mainMenuOptions[count];
+		memset(opt, 0, sizeof(MenuOption));
+		opt->name = recentMenuNames[count];
+		opt->help = IsCurrentRomPath(path) ? "Resume the current game" : "Load this recent ROM";
+		opt->OnKey = RecentROM_Selected;
+		opt->extraData = i;
+		count++;
 	}
+
+	MenuOption* opt = &mainMenuOptions[count++];
+	memset(opt, 0, sizeof(MenuOption));
+	opt->name = "Load ROM";
+	opt->help = "Browse folders for a ROM";
+	opt->OnKey = LoadROM_Selected;
+
+	opt = &mainMenuOptions[count++];
+	memset(opt, 0, sizeof(MenuOption));
+	opt->name = "View FAQ";
+	opt->help = "View .txt file of the same name\nas your ROM";
+	opt->OnKey = ViewFAQ_Selected;
+	opt->disabled = (nesSettings.GetContinueFile() == nullptr);
+
+	opt = &mainMenuOptions[count++];
+	memset(opt, 0, sizeof(MenuOption));
+	opt->name = "Options";
+	opt->help = "Change controls, sound, or\nvideo options";
+	opt->OnKey = Options_Selected;
+
+	opt = &mainMenuOptions[count++];
+	memset(opt, 0, sizeof(MenuOption));
+	opt->name = "About";
+	opt->help = "Where did this emulator come from?";
+	opt->OnKey = About_Selected;
+
+	currentOptions = mainMenuOptions;
+	numOptions = count;
+	selectedOption = 0;
 	selectOffset = 0;
 }
 
@@ -1093,11 +1119,11 @@ void nes_frontend::Run() {
 					selectedOption = (selectedOption + keyOffset) % numOptions;
 				} while (currentOptions[selectedOption].disabled);
 
-				if (numOptions > 7) {
+				if (numOptions > 8) {
 					// keep selection on screen
 					while (selectedOption - 2 < selectOffset && selectOffset > 0)
 						selectOffset--;
-					while (selectedOption + 3 > selectOffset + 8 && selectOffset < numOptions - 7)
+					while (selectedOption + 3 > selectOffset + 8 && selectOffset < numOptions - 8)
 						selectOffset++;
 				}
 			}
@@ -1183,15 +1209,6 @@ void nes_frontend::ResetPressed() {
 
 	RenderGameBackground();
 }
-
-MenuOption mainOptions[] =
-{
-	{"Continue", "Continue the current loaded game", false, Continue_Selected, nullptr, 0 },
-	{"Load ROM", "Browse folders for a ROM", false, LoadROM_Selected, nullptr, 0 },
-	{"View FAQ", "View .txt file of the same name\nas your ROM", false, ViewFAQ_Selected, nullptr, 0 },
-	{"Options", "Change controls, sound, or\nvideo options", false, Options_Selected, nullptr, 0 },
-	{"About", "Where did this emulator come from?", false, About_Selected, nullptr, 0 },
-};
 
 MenuOption optionTree[] = 
 {

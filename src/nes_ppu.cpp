@@ -641,8 +641,9 @@ void nes_ppu::step() {
 			}
 			int slot = nesCart.SelectStateSlot(true);
 			if (slot >= 0) {
-				nesCart.SaveState(slot);
-				nesCart.SaveThumbnail(slot);
+				if (nesCart.SaveState(slot)) {
+					nesCart.SaveThumbnail(slot);
+				}
 			}
 			if (nesCart.handle == 0) {
 				nesCart.OnContinue();

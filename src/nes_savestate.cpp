@@ -1449,6 +1449,41 @@ struct ThumbHeader {
 };
 #pragma pack(pop)
 
+static int BcdToInt(uint8 value) {
+	return (value >> 4) * 10 + (value & 0x0F);
+}
+
+static uint32 GetSaveTimestamp() {
+	unsigned char dt[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	RTC_GetDateTime(dt);
+	int year = BcdToInt(dt[0]) * 100 + BcdToInt(dt[1]);
+	int month = BcdToInt(dt[2]);
+	int day = BcdToInt(dt[3]);
+	int hour = BcdToInt(dt[4]);
+	int minute = BcdToInt(dt[5]);
+	if (year < 2000) year = 2000;
+	if (year > 2255) year = 2255;
+	if (month < 1) month = 1;
+	if (month > 12) month = 12;
+	if (day < 1) day = 1;
+	if (day > 31) day = 31;
+	if (hour > 23) hour = 0;
+	if (minute > 59) minute = 0;
+	return (uint32)(minute & 0x3F)
+		| ((uint32)(hour & 0x1F) << 6)
+		| ((uint32)(day & 0x1F) << 11)
+		| ((uint32)(month & 0x0F) << 16)
+		| ((uint32)(year - 2000) << 20);
+}
+
+static void FormatTimestamp(uint32 timestamp, char* out) {
+	int minute = timestamp & 0x3F;
+	int hour = (timestamp >> 6) & 0x1F;
+	int day = (timestamp >> 11) & 0x1F;
+	int month = (timestamp >> 16) & 0x0F;
+	sprintf(out, "%02d/%02d %02d:%02d", month, day, hour, minute);
+}
+
 static inline uint16 thumb332ToRgb565(uint8 p) {
 	uint16 r = (p >> 5) & 7;
 	uint16 g = (p >> 2) & 7;
@@ -1459,7 +1494,7 @@ static inline uint16 thumb332ToRgb565(uint8 p) {
 	return (r << 11) | (g << 5) | b;
 }
 
-static bool LoadThumbPixels(const char* romFile, int slot, int x, int y) {
+static bool LoadThumbPixels(const char* romFile, int slot, int x, int y, uint32* outTimestamp) {
 	uint16 thumbName[256];
 	SetThumbName(romFile, slot, thumbName, 256);
 	int fileID = Bfile_OpenFile_OS(thumbName, READ, 0);
@@ -1469,7 +1504,14 @@ static bool LoadThumbPixels(const char* romFile, int slot, int x, int y) {
 	ThumbHeader header;
 	bool ok = Bfile_ReadFile_OS(fileID, &header, sizeof(header), -1) == (int)sizeof(header) &&
 		header.magic[0] == 'N' && header.magic[1] == 'T' && header.magic[2] == 'M';
-	if (ok && (header.version == 1 || header.version == 3) && header.width == THUMB_W && header.height == THUMB_H) {
+	uint32 timestamp = 0;
+	if (ok && header.version == 4) {
+		ok = Bfile_ReadFile_OS(fileID, &timestamp, sizeof(timestamp), -1) == (int)sizeof(timestamp);
+	}
+	if (outTimestamp) {
+		*outTimestamp = ok ? timestamp : 0;
+	}
+	if (ok && (header.version == 1 || header.version == 3 || header.version == 4) && header.width == THUMB_W && header.height == THUMB_H) {
 		uint16 row[THUMB_W];
 		for (int r = 0; r < THUMB_H && ok; r++) {
 			if (Bfile_ReadFile_OS(fileID, row, sizeof(row), -1) != (int)sizeof(row)) {
@@ -1604,12 +1646,14 @@ bool nes_cart::SaveThumbnail(int slot) {
 
 	ThumbHeader header;
 	header.magic[0] = 'N'; header.magic[1] = 'T'; header.magic[2] = 'M';
-	header.version = 3;
+	header.version = 4;
 	header.width = THUMB_W;
 	header.height = THUMB_H;
-	uint8 buf[sizeof(ThumbHeader) + THUMB_W * THUMB_H * 2];
+	uint32 timestamp = GetSaveTimestamp();
+	uint8 buf[sizeof(ThumbHeader) + sizeof(timestamp) + THUMB_W * THUMB_H * 2];
 	memcpy(buf, &header, sizeof(ThumbHeader));
-	memcpy(buf + sizeof(ThumbHeader), nesFrameThumb, sizeof(nesFrameThumb));
+	memcpy(buf + sizeof(ThumbHeader), &timestamp, sizeof(timestamp));
+	memcpy(buf + sizeof(ThumbHeader) + sizeof(timestamp), nesFrameThumb, sizeof(nesFrameThumb));
 	const int32 size = sizeof(buf);
 	bool ok = false;
 	int32 createSize = size;
@@ -1850,7 +1894,9 @@ bool nes_cart::SaveScreenshot() {
 #define STATE_PANEL_X 8
 #define STATE_PANEL_Y 28
 #define STATE_PANEL_W 368
-#define STATE_PANEL_H 160
+#define STATE_PANEL_H 174
+
+static uint32 stateTimes[10];
 
 static void FillThumbArea(int x, int y, uint16 color) {
 	uint16* dst = (uint16*)GetVRAMAddress() + y * LCD_WIDTH_PX + x;
@@ -1867,7 +1913,7 @@ static int StateCellX(int i) {
 }
 
 static int StateCellY(int i) {
-	return STATE_PANEL_Y + 24 + (i / 5) * 56;
+	return STATE_PANEL_Y + 24 + (i / 5) * 66;
 }
 
 static uint16 StatePanelRowColor(int y) {
@@ -1893,7 +1939,7 @@ static void DrawStateCellFrame(int i, bool selected, bool used) {
 	ClearStateRect(cellX - 3, thumbY - 3, THUMB_DISP_W + 6, 3);
 	ClearStateRect(cellX - 3, thumbY, 3, THUMB_DISP_H);
 	ClearStateRect(cellX + THUMB_DISP_W, thumbY, 3, THUMB_DISP_H);
-	ClearStateRect(cellX - 3, thumbY + THUMB_DISP_H, THUMB_DISP_W + 6, 16);
+	ClearStateRect(cellX - 3, thumbY + THUMB_DISP_H, THUMB_DISP_W + 6, 28);
 	if (selected) {
 		PrizmImage::Draw_FilledRect(cellX, thumbY + 38, THUMB_DISP_W, 11, COLOR_BLUE);
 		PrizmImage::Draw_BorderRect(cellX - 3, thumbY - 3, THUMB_DISP_W + 6, THUMB_DISP_H + 19, 2, COLOR_AQUAMARINE);
@@ -1904,6 +1950,11 @@ static void DrawStateCellFrame(int i, bool selected, bool used) {
 	sprintf(text, "%d %s", i, used ? "USED" : "EMPTY");
 	int tw = CalcType_Width(&arial_small, text);
 	CalcType_Draw(&arial_small, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 39, selected ? COLOR_WHITE : COLOR_DARKGRAY, 0, 0);
+	if (used && stateTimes[i]) {
+		FormatTimestamp(stateTimes[i], text);
+		tw = CalcType_Width(&arial_small, text);
+		CalcType_Draw(&arial_small, text, cellX + (THUMB_DISP_W - tw) / 2, thumbY + 51, COLOR_LIGHTGRAY, 0, 0);
+	}
 }
 
 static void UpdateStateSelection(int oldSel, int newSel, const bool* used) {
@@ -1915,7 +1966,7 @@ static void UpdateStateSelection(int oldSel, int newSel, const bool* used) {
 	int oldY = StateCellY(oldSel) - 3;
 	int newY = StateCellY(newSel) - 3;
 	int y1 = oldY < newY ? oldY : newY;
-	int y2 = (oldY > newY ? oldY : newY) + THUMB_DISP_H + 19;
+	int y2 = (oldY > newY ? oldY : newY) + THUMB_DISP_H + 31;
 	Bdisp_PutDisp_DD_stripe(y1, y2);
 }
 
@@ -1927,21 +1978,24 @@ static void DrawStateMenu(bool bSave, int selected, const bool* used, const bool
 	CalcType_Draw(&arial_small, bSave ? "SAVE STATE" : "LOAD STATE", px + 12, py + 8, COLOR_AQUAMARINE, 0, 0);
 
 	for (int i = 0; i < 10; i++) {
+		stateTimes[i] = 0;
 		int cellX = StateCellX(i);
 		int thumbY = StateCellY(i);
-		if (!hasThumb[i] || !LoadThumbPixels(stateCache.romFile, i, cellX, thumbY)) {
+		if (!hasThumb[i] || !LoadThumbPixels(stateCache.romFile, i, cellX, thumbY, &stateTimes[i])) {
+			stateTimes[i] = 0;
 			FillThumbArea(cellX, thumbY, 0x1082);
 		}
 		DrawStateCellFrame(i, i == selected, used[i]);
 	}
-	CalcType_Draw(&arial_small, "EXE: SELECT  EXIT: CANCEL", px + 12, py + ph - 18, COLOR_DARKGRAY, 0, 0);
+	CalcType_Draw(&arial_small, "EXE: SELECT  DEL: DELETE  EXIT: CANCEL", px + 12, py + ph - 18, COLOR_DARKGRAY, 0, 0);
 
 	Bdisp_PutDisp_DD_stripe(py, py + ph);
 }
 
 static bool StateMenuKeyHeld() {
 	if (keyDown_fast(KEY_PRGM_UP) || keyDown_fast(KEY_PRGM_DOWN) || keyDown_fast(KEY_PRGM_RETURN) ||
-	    keyDown_fast(KEY_PRGM_SHIFT) || keyDown_fast(KEY_PRGM_EXIT) || keyDown_fast(KEY_PRGM_ACON)) {
+	    keyDown_fast(KEY_PRGM_SHIFT) || keyDown_fast(KEY_PRGM_EXIT) || keyDown_fast(KEY_PRGM_ACON) ||
+	    keyDown_fast(KEY_PRGM_DEL)) {
 		return true;
 	}
 	int saveKey = nesSettings.keyMap[NES_SAVESTATE];
@@ -1949,6 +2003,47 @@ static bool StateMenuKeyHeld() {
 	if (saveKey && keyDown_fast(saveKey)) return true;
 	if (loadKey && keyDown_fast(loadKey)) return true;
 	return false;
+}
+
+static bool SlotConfirmDialog(const char* line1, const char* line2, const char* line3) {
+	while (StateMenuKeyHeld()) {
+		StateMenuDelay();
+	}
+	PrizmImage::Draw_GradientRect(70, 73, 244, 69, 0b0000000011100000, COLOR_BLACK);
+	PrizmImage::Draw_BorderRect(71, 74, 242, 67, 2, COLOR_AQUAMARINE);
+	const char* lines[3] = { line1, line2, line3 };
+	for (int i = 0; i < 3; i++) {
+		const char* text = lines[i] ? lines[i] : "";
+		int32 width = CalcType_Width(&arial_small, text);
+		CalcType_Draw(&arial_small, text, 192 - width / 2, 83 + i * (arial_small.height + 6), COLOR_WHITE, 0, 0);
+	}
+	Bdisp_PutDisp_DD_stripe(73, 73 + 70);
+	for (;;) {
+		if (keyDown_fast(KEY_PRGM_RETURN) || keyDown_fast(KEY_PRGM_SHIFT)) {
+			while (StateMenuKeyHeld()) {
+				StateMenuDelay();
+			}
+			return true;
+		}
+		if (keyDown_fast(KEY_PRGM_EXIT) || keyDown_fast(KEY_PRGM_ACON)) {
+			while (StateMenuKeyHeld()) {
+				StateMenuDelay();
+			}
+			return false;
+		}
+		StateMenuDelay();
+	}
+}
+
+static bool DeleteSlotFiles(const char* romFile, int slot) {
+	TimerPauseGuard timerGuard;
+	uint16 stateName[256];
+	uint16 thumbName[256];
+	SetStateName(romFile, slot, stateName, 256);
+	SetThumbName(romFile, slot, thumbName, 256);
+	int result = Bfile_DeleteEntry(stateName);
+	Bfile_DeleteEntry(thumbName);
+	return result == 0;
 }
 
 int nes_cart::SelectStateSlot(bool bSave) {
@@ -1971,7 +2066,36 @@ int nes_cart::SelectStateSlot(bool bSave) {
 	const int repeatStart = 30;
 	const int repeatRate = 9;
 	for (;;) {
+		if (used[selected] && keyDown_fast(KEY_PRGM_DEL)) {
+			char line1[32];
+			sprintf(line1, "Delete slot %d?", selected);
+			if (SlotConfirmDialog(line1, "State and thumbnail will be deleted", "This cannot be undone")) {
+				if (DeleteSlotFiles(romFile, selected)) {
+					stateCache.used[selected] = false;
+					stateCache.hasThumb[selected] = false;
+					stateTimes[selected] = 0;
+				}
+			}
+			DrawStateMenu(bSave, selected, used, hasThumb);
+			continue;
+		}
 		if (keyDown_fast(KEY_PRGM_RETURN) || keyDown_fast(KEY_PRGM_SHIFT)) {
+			if (bSave && used[selected]) {
+				char line1[32];
+				char line2[32];
+				sprintf(line1, "Overwrite slot %d?", selected);
+				if (stateTimes[selected]) {
+					char stamp[16];
+					FormatTimestamp(stateTimes[selected], stamp);
+					sprintf(line2, "Saved %s", stamp);
+				} else {
+					strcpy(line2, "The old save will be replaced");
+				}
+				if (!SlotConfirmDialog(line1, line2, "EXE: overwrite  EXIT: cancel")) {
+					DrawStateMenu(bSave, selected, used, hasThumb);
+					continue;
+				}
+			}
 			result = selected;
 			break;
 		}

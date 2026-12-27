@@ -262,6 +262,20 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
   其余 mapper 行为、寄存器编码、EEPROM 时序与修复后的旧版保持一致。
   主机端探针直接编译真实 mapper_extra.cpp 验证 7 组 mapper 共 117 项。
 
+最近 ROM 列表与存档槽管理（src/settings.cpp、src/settings.h、src/frontend.cpp、src/nes_savestate.cpp、src/nes_ppu.cpp、src/fxcg/rtc.h、src/fxcg/keyboard.h、src/asm/RTC_GetDateTime.S）：
+  主菜单顶部直接列出最近玩过的 5 个 ROM，用 ROM 文件名显示；当前暂停的 ROM
+  那一项选中后恢复当前游戏，其他项重新载入。最近列表在 Settings 文件末尾新增
+  4×128 字节保存，continueFile 作为第 1 项，旧 Settings 读取后自动迁移；
+  启动加载设置时检查每个 ROM 是否还存在，缺失的条目剔除。
+  主菜单滚动上限改为 numOptions-8，9 项菜单选中最后一项时不再空一行。
+  存档槽菜单支持用 DEL 删除当前选中槽位的状态文件和缩略图，删除前弹出确认；
+  保存时选中已用槽位先弹覆盖确认，取消后回到槽位菜单；选中槽位的时间戳也会
+  显示在覆盖确认里。缩略图格式升到 v4，8 字节头后增加 4 字节保存时间
+  （RTC_GetDateTime BCD 年月日时分），槽位标签下方显示 MM/DD HH:MM；
+  旧 v1/v2/v3 缩略图仍可加载但不显示时间戳。SaveState 失败时不再写缩略图。
+  时间戳通过新增的 RTC_GetDateTime 系统调用包装获取（syscall 0x11E2），
+  键值表补 KEY_PRGM_DEL = 44。
+
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。
   MMC5 扩展属性、纵向分屏/fill、8x16 角色背景/精灵独立 CHR 组、

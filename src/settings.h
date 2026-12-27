@@ -107,6 +107,8 @@ struct EmulatorSettings {
 
 	const char* GetContinueFile();
 	void SetContinueFile(const char* romFile);
+	const char* GetRecentFile(int index) const;
+	void AddRecentFile(const char* romFile);
 
 	static const char* GetSettingName(SettingType setting);
 	static const char* GetSettingHelp(SettingType setting);
@@ -119,6 +121,9 @@ struct EmulatorSettings {
 private:
 	uint8 values[MAX_SETTINGS];
 	char continueFile[128];
+	char recentFiles[4][128];
 };
 
 extern EmulatorSettings nesSettings;
+
+#define MAX_RECENT_FILES 5
