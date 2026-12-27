@@ -271,9 +271,9 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
   存档槽菜单支持用 DEL 删除当前选中槽位的状态文件和缩略图，删除前弹出确认；
   保存时选中已用槽位先弹覆盖确认，确认后先重绘菜单让提示消失再开始存档，
   取消后回到槽位菜单；选中槽位的时间戳也会显示在覆盖确认里。缩略图格式升到 v4，8 字节头后增加 4 字节保存时间
-  （RTC_GetDateTime BCD 年月日时分），槽位状态行显示 `0 USED YYYY`、
-  下方显示 MM/DD HH:MM（64px 槽位放不下整行 YYYY-MM-DD HH:MM），
-  覆盖确认里显示完整 YYYY-MM-DD HH:MM；
+  （RTC_GetDateTime BCD 年月日时分），槽位状态行显示 `0 USED`，
+  日期行显示 `MM/DD/YY HH:MM`（两位年份在日期右边，时间在右）；
+  槽位列距 72px 以容纳 70px 时间戳，覆盖确认同样显示 `MM/DD/YY HH:MM`；
   旧 v1/v2/v3 缩略图仍可加载但不显示时间戳。SaveState 失败时不再写缩略图。
   时间戳通过新增的 RTC_GetDateTime 系统调用包装获取（syscall 0x11E2），
   键值表补 KEY_PRGM_DEL = 44。
