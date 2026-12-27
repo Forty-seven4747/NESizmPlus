@@ -1023,8 +1023,9 @@ void nes_frontend::SetMainMenu() {
 		}
 		const char* base = strrchr(path, '\\');
 		base = base ? base + 1 : path;
-		strncpy(recentMenuNames[count], base, sizeof(recentMenuNames[count]) - 1);
-		recentMenuNames[count][sizeof(recentMenuNames[count]) - 1] = 0;
+		strncpy(recentMenuNames[count], base, sizeof(recentMenuNames[count]) - 6);
+		recentMenuNames[count][sizeof(recentMenuNames[count]) - 6] = 0;
+		strcat(recentMenuNames[count], " Load");
 		MenuOption* opt = &mainMenuOptions[count];
 		memset(opt, 0, sizeof(MenuOption));
 		opt->name = recentMenuNames[count];

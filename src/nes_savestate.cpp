@@ -269,6 +269,7 @@ struct FCEUX_File {
 		if (memBuf) {
 			memcpy(memBuf + memPos, data, size);
 			memPos += size;
+			advanceProgress(size);
 		} else if (fileID) {
 			Bfile_WriteFile_OS(fileID, data, size);
 		}
@@ -2091,8 +2092,9 @@ int nes_cart::SelectStateSlot(bool bSave) {
 				} else {
 					strcpy(line2, "The old save will be replaced");
 				}
-				if (!SlotConfirmDialog(line1, line2, "EXE: overwrite  EXIT: cancel")) {
-					DrawStateMenu(bSave, selected, used, hasThumb);
+				bool confirmed = SlotConfirmDialog(line1, line2, "EXE: overwrite  EXIT: cancel");
+				DrawStateMenu(bSave, selected, used, hasThumb);
+				if (!confirmed) {
 					continue;
 				}
 			}
@@ -2157,7 +2159,7 @@ bool nes_cart::LoadState(int slot) {
 		return false;
 	}
 
-	beginProgress(fileSize);
+	beginProgress(fileSize * 2);
 	int32 loaded = 0;
 	bool readOk = true;
 	int fileID = Bfile_OpenFile_OS(saveStateName, READ, 0);
@@ -2194,6 +2196,7 @@ bool nes_cart::LoadState(int slot) {
 		endProgress();
 		return false;
 	}
+	advanceProgress(sizeof(FCEUX_Header));
 
 	if (handle <= 0) {
 		unsigned short filename[256];
@@ -2257,6 +2260,7 @@ void nes_cart::FlushCache() {
 
 bool nes_cart::SaveState(int slot) {
 	TimerPauseGuard timerGuard;
+	int32 startTicks = RTC_GetTicks();
 
 	FCEUX_File fceuxFile(0);
 	fceuxFile.StartWrite();
@@ -2275,7 +2279,9 @@ bool nes_cart::SaveState(int slot) {
 	}
 	fceuxFile.memBuf = stateBuf;
 	fceuxFile.memPos = 0;
+	beginProgress(Size * 2);
 	if (!fceuxFile.WriteState() || (int32)fceuxFile.memPos != Size) {
+		endProgress();
 		free(stateBuf);
 		return false;
 	}
@@ -2288,11 +2294,11 @@ bool nes_cart::SaveState(int slot) {
 
 	int32 createSize = Size;
 	if (Bfile_CreateEntry_OS(tempName, CREATEMODE_FILE, (size_t*)&createSize) != 0) {
+		endProgress();
 		free(stateBuf);
 		return false;
 	}
 
-	beginProgress(Size);
 	bool success = true;
 	int32 written = 0;
 	while (written < Size) {
@@ -2316,6 +2322,15 @@ bool nes_cart::SaveState(int slot) {
 		}
 		written += chunk;
 		advanceProgress(chunk);
+	}
+	if (success) {
+		int32 elapsed = RTC_GetTicks() - startTicks;
+		if (elapsed < 0) {
+			elapsed += 128 * 24 * 60 * 60;
+		}
+		if (elapsed < 16) {
+			CMT_Delay_micros((16 - elapsed) * 7812);
+		}
 	}
 	endProgress();
 	free(stateBuf);
