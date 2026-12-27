@@ -85,6 +85,7 @@ struct EmulatorSettings {
 	uint32 faqPosition;
 
 	uint16 customSpeed;
+	uint16 temporarySpeed;
 
 	GameGenieCode codes[10];
 
@@ -99,7 +100,10 @@ struct EmulatorSettings {
 	void IncSetting(SettingType type);
 	void SetSetting(SettingType type, int value);
 	void SetCustomSpeed(int percent);
+	void SetTemporarySpeed(int percent);
+	void ClearTemporarySpeed();
 	int GetSpeedPercent() const;
+	int GetEffectiveSpeedPercent() const;
 
 	const char* GetContinueFile();
 	void SetContinueFile(const char* romFile);

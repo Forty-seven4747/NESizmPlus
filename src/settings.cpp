@@ -167,6 +167,7 @@ bool EmulatorSettings::GetSettingAvailable(SettingType setting) {
 void EmulatorSettings::SetDefaults() {
 	memset(this, 0, sizeof(EmulatorSettings));
 	customSpeed = 100;
+	temporarySpeed = 0;
 
 	// by default P2 is unmapped
 	keyMap[NES_P1_A] = 78;			// SHIFT
@@ -229,6 +230,23 @@ int EmulatorSettings::GetSpeedPercent() const {
 		return 100;
 	}
 	return SpeedPercents[index];
+}
+
+void EmulatorSettings::SetTemporarySpeed(int percent) {
+	if (percent < 1) percent = 1;
+	if (percent > 400) percent = 400;
+	temporarySpeed = (uint16)percent;
+}
+
+void EmulatorSettings::ClearTemporarySpeed() {
+	temporarySpeed = 0;
+}
+
+int EmulatorSettings::GetEffectiveSpeedPercent() const {
+	if (temporarySpeed >= 1 && temporarySpeed <= 400) {
+		return temporarySpeed;
+	}
+	return GetSpeedPercent();
 }
 
 static const char* settingsDir = "Nesizm";

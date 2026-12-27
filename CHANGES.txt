@@ -224,7 +224,13 @@ NES 2.0 与 Trainer
   EXIT 取消返回菜单，范围 1-400；未输入数字直接 EXE 沿用原自定义值）。
   自定义百分比保存在 Settings 文件末尾 2 字节（旧文件缺省为 100）。
   帧同步按 simFrameTime*100/percent 计算，低百分比时按比例放宽等待上限；
-  移除原 125%/90%/Unclamped 档位，快进键仍忽略限速。
+  移除原 125%/90%/Unclamped 档位。
+
+Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、src/nes_ppu.cpp、src/scanline_dma.cpp）：
+  游戏中按一下 Fast Fwd（默认按键 ^）弹出与 Speed > Custom 相同的自定义
+  速度输入框，默认显示当前生效速度，确认后仅本次游戏会话按该百分比运行。
+  不改写 Settings 中的 Speed 档位和自定义速度，返回主菜单或退出游戏时
+  自动恢复全局速度；不再保留按住 Fast Fwd 跳帧不限速的旧行为。
 
 新增 mapper
   5 MMC5：PRG/CHR 各模式、8 个 WRAM bank 映射、CHR A/B 两组、乘法寄存器、

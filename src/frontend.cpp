@@ -496,13 +496,14 @@ static void Option_DrawCustomSpeedDialog(int percent, bool typed) {
 	Bdisp_PutDisp_DD_stripe(73, 73 + 70);
 }
 
-static bool PromptCustomSpeed(int& percent) {
+static bool PromptCustomSpeed(int& percent, int initialPercent = 0) {
 	int value = 0;
 	bool typed = false;
 	bool accepted = false;
+	int initial = initialPercent > 0 ? initialPercent : nesSettings.customSpeed;
 
 	while (true) {
-		Option_DrawCustomSpeedDialog(typed ? value : nesSettings.customSpeed, typed);
+		Option_DrawCustomSpeedDialog(typed ? value : initial, typed);
 
 		int key = 0;
 		GetKey(&key);
@@ -536,6 +537,17 @@ static bool PromptCustomSpeed(int& percent) {
 
 	while (findKey() != 0) {}
 	return accepted;
+}
+
+bool nes_frontend::PromptTemporarySpeed() {
+	int percent = 0;
+	if (!PromptCustomSpeed(percent, nesSettings.GetEffectiveSpeedPercent())) {
+		return false;
+	}
+	if (percent > 0) {
+		nesSettings.SetTemporarySpeed(percent);
+	}
+	return true;
 }
 
 static void OpenSettingsMenu(SettingGroup group);
@@ -1137,6 +1149,7 @@ void nes_frontend::RunGameLoop() {
 	}
 
 	nesCart.OnPause();
+	nesSettings.ClearTemporarySpeed();
 	shouldExit = false;
 }
 

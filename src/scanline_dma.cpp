@@ -298,8 +298,8 @@ void nes_ppu::resolveScanline(int scrollOffset) {
 
 void nes_ppu::finishFrame(bool bSkippedFrame) {
 	// run frame timing
-	const int speedPercent = nesSettings.GetSpeedPercent();
-	if (nesSettings.CheckCachedKey(NES_FASTFORWARD) == false) {
+	const int speedPercent = nesSettings.GetEffectiveSpeedPercent();
+	{
 		// use TMU1 to establish time between frames
 		static unsigned int counterStart = 0x7FFFFFFF;		// max int
 		unsigned int counterRegs = 0x0004;

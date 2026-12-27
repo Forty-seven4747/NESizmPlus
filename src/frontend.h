@@ -54,6 +54,7 @@ public:
 	void RenderFPS(int32 fps, unsigned short* buffer);
 
 	void ResetPressed();
+	bool PromptTemporarySpeed();
 
 	// FAQ viewing
 	void getFAQName(char* intoBuffer);

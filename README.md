@@ -13,8 +13,10 @@ Arrows navigate, SHIFT or ENTER selects, ALPHA backs out. MENU exits a game to t
 Default keys (remappable in Settings > Controls):
 
 - Dpad: Dpad, A: SHIFT, B: OPTN, Select: F5, Start: F6
-- Save State: X, Load State: ->, Fast Forward: ^
+- Save State: X, Load State: ->, Fast Forward: ^ (opens a temporary speed prompt)
 - Screenshot: F1, Reset Cart: AC/On
+
+Pressing Fast Forward opens the custom speed prompt. The entered speed applies only until the game is exited and does not change the Speed setting.
 
 ## Saves
 

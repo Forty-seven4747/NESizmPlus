@@ -443,10 +443,6 @@ void nes_ppu::step() {
 				skipFrame = (frameCounter % frameSkipValue) != 0;
 		}
 
-		if (nesSettings.CheckCachedKey(NES_FASTFORWARD)) {
-			skipFrame = (frameCounter & 7) != 0;
-		}
-
 		static bool bWasVolumeUp = false;
 		if (nesSettings.CheckCachedKey(NES_VOL_UP)) {
 			if (!bWasVolumeUp) {
@@ -627,6 +623,15 @@ void nes_ppu::step() {
 		}
 
 		input_cacheKeys();
+
+		{
+			static bool fastFwdHeld = false;
+			bool fastFwdDown = nesSettings.CheckCachedKey(NES_FASTFORWARD);
+			if (fastFwdDown && !fastFwdHeld) {
+				nesFrontend.PromptTemporarySpeed();
+			}
+			fastFwdHeld = fastFwdDown;
+		}
 
 		if (nesSettings.CheckCachedKey(NES_SAVESTATE)) // F3 in simulator, 'S" on device
 		{
