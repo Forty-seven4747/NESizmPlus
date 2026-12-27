@@ -2195,6 +2195,21 @@ bool nes_cart::LoadState(int slot) {
 		return false;
 	}
 
+	if (handle <= 0) {
+		unsigned short filename[256];
+		Bfile_StrToName_ncpy(filename, romFile, 255);
+		handle = Bfile_OpenFile_OS(filename, READ, 0);
+	}
+	if (handle <= 0 || !BuildFileBlocks()) {
+		if (handle > 0) {
+			Bfile_CloseFile_OS(handle);
+			handle = 0;
+		}
+		free(stateBuf);
+		endProgress();
+		return false;
+	}
+
 	while (fceuxFile.ReadSection(NULL)) {
 	}
 
@@ -2203,19 +2218,6 @@ bool nes_cart::LoadState(int slot) {
 	endProgress();
 
 	if (!ok) {
-		return false;
-	}
-
-	// keep ROM handle closed; caller reopens via OnContinue()
-	// reopen the ROM now and rebuild the block map: the slot menu did file
-	// operations, so the old block pointers are stale, and the mapper syncs
-	// below read ROM data through them
-	if (handle <= 0) {
-		unsigned short filename[256];
-		Bfile_StrToName_ncpy(filename, romFile, 255);
-		handle = Bfile_OpenFile_OS(filename, READ, 0);
-	}
-	if (handle <= 0 || !BuildFileBlocks()) {
 		return false;
 	}
 

@@ -276,6 +276,13 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
   时间戳通过新增的 RTC_GetDateTime 系统调用包装获取（syscall 0x11E2），
   键值表补 KEY_PRGM_DEL = 44。
 
+读档 SYSTEM Error 根因修复（src/nes_cart.cpp、src/nes_savestate.cpp）：
+  状态文件改为内存解析后，chunk 数据地址不再保证 4 字节对齐；WRAM chunk
+  原先调用要求源地址对齐的 memcpy_fast32，SH4 会报 ADDRESS(R)。
+  改为普通 memcpy。LoadState 在解析状态块之前重新打开 ROM 并
+  BuildFileBlocks，使解析阶段 mapper 状态块调用 MapProgramBanks 时
+  使用的块表也已经重建。
+
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。
   MMC5 扩展属性、纵向分屏/fill、8x16 角色背景/精灵独立 CHR 组、

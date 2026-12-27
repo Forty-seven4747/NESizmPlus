@@ -286,7 +286,7 @@ bool nes_cart::loadROM(const char* withFile) {
 
 void nes_cart::readState_WRAM(uint8* data) {
 	if (numRAMBanks >= 1) {
-		memcpy_fast32(cache[availableROMBanks].ptr, data, 0x2000);
+		memcpy(cache[availableROMBanks].ptr, data, 0x2000);
 	}
 }
 
