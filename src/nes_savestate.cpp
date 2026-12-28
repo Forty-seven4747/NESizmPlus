@@ -1864,7 +1864,6 @@ bool nes_cart::SaveScreenshot() {
 		return false;
 	}
 
-	const uint16* vram = (const uint16*)GetVRAMAddress();
 	uint8 chunkBuf[4096];
 	uint8 pix[3];
 	int32 headerLeft = headerBytes;
@@ -1886,7 +1885,7 @@ bool nes_cart::SaveScreenshot() {
 		}
 		while (filled < chunk) {
 			if (comp == 0) {
-				uint16 c = vram[(shotY + shotH - 1 - srcRow) * LCD_WIDTH_PX + shotX + srcCol];
+				uint16 c = Bdisp_GetPoint_DD(shotX + srcCol, shotY + shotH - 1 - srcRow);
 				uint8 b = c & 31;
 				uint8 g = (c >> 5) & 63;
 				uint8 r = (c >> 11) & 31;

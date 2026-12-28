@@ -91,8 +91,8 @@ ROM 选择改为目录浏览（src/frontend.cpp）：
 
 截图键（src/nes.h、src/settings.cpp、src/frontend.cpp、src/nes_savestate.cpp、src/nes_ppu.cpp）：
   Controls 菜单新增 Screenshot 键位，默认 F1，可像存档/读档键一样重映射。
-  游戏中按一下（按住不连发）把当前整块 384x216 屏幕存成 24 位 BMP，
-  帧末等 DMA 完成后读 VRAM，按 BGR 逐行写入 \NZMPL\<ROM 主名>_001.bmp，
+  游戏中按一下（按住不连发）把当前模拟画面区域存成 24 位 BMP，
+  帧末等 DMA 完成后从显示驱动读实际像素，按 BGR 逐行写入 \NZMPL\<ROM 主名>_001.bmp，
   编号自动递增不复盖已有截图；先写根目录临时文件 NZSHOT.TMP 再改名进目录，
   Bfile 期间照旧暂停 TMU1。
   旧配置里保存的 23 个键位仍能读入，新键使用默认值。
@@ -304,6 +304,11 @@ src/mappers/mapper_extra.cpp、src/nes_savestate.cpp）
   存档进度条从状态序列化到内存开始显示，序列化与写盘各计一半；
   读档进度条把读取文件和解析状态各计一半，读完后不再立刻满格。
   存档完成后进度条至少停留约 0.125 秒，避免小状态一闪而过。
+
+截图取显示驱动而非 VRAM（src/nes_savestate.cpp）：
+  游戏画面由 scanline DMA 直接写 LCD 显示驱动，不经 VRAM；此前从 VRAM 读
+  会截到存档菜单或启动背景残留。改为逐像素 Bdisp_GetPoint_DD 读取当前显示
+  内容与裁剪后的画面区域，再按原 BMP 流程写盘。真机未验证。
 
 低速输入缓冲（src/nes_input.cpp、src/scanline_dma.cpp、src/frontend.cpp、src/nes.h）：
   仅在速度低于 100% 时启用：等帧循环里约每 100µs 调用 input_pollKeys()，
