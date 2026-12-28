@@ -257,6 +257,21 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
   IRQ 判定集中到 MapperIrqAsserted / MapperIrqDropOnAck /
   MapperClockRollback 三个入口，nes_cart.cpp 不再直接读写 mapper
   内部槽位。
+
+MMC5 完整化（src/nes.h、src/nes_cart.cpp、src/nes_ppu.cpp、
+src/mappers/mapper_extra.cpp、src/nes_savestate.cpp）
+  新增独立扫描线渲染路径 renderScanline_MMC5，按 $5105 的四路 2-bit
+  名表映射选择 CIRAM / ExRAM / fill 名表：
+  - 8x16 精灵且 $2001 的 BG/OBJ 使能位都打开时，$5120-$5127 供精灵、
+    $5128-$512B 供背景；$2007 数据读使用最后写入的一组。
+  - $5104=1 扩展属性模式：ExRAM 每字节 AACC CCCC 指定单 tile 的
+    4KB CHR 组与调色板，$5130 作为高位，忽略 $5101 与 $5120-$512B。
+  - $5104=0/1 时 ExRAM 可作第三名表；$5C00-$5FFF 按 $5104 决定
+    读/写权限，模式 0/1 仅在渲染时写入有效。
+  - $5106/$5107 fill 模式提供整屏单 tile 与统一调色板。
+  - $5200-$5202 纵向分屏按取指计数把指定区域替换为 ExRAM 名表与
+    $5202 指定的 4KB CHR 组，分屏区域不使用扩展属性。
+  ExRAM 与分屏/PPU 监测状态以 EXRM chunk 存入 ST_EXTRA，读档后恢复。
   VRC3 8 位模式按 wiki 改为溢出只重载计数器低字节、高字节保持
   （此前对照 FCEUX 的实现是 16 位整体重载）。
   其余 mapper 行为、寄存器编码、EEPROM 时序与修复后的旧版保持一致。
@@ -299,11 +314,11 @@ Fast Fwd 临时调速（src/settings.cpp、src/settings.h、src/frontend.cpp、s
 
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。
-  MMC5 扩展属性、纵向分屏/fill、8x16 角色背景/精灵独立 CHR 组、
-  ExRAM 名表用现有镜像与单组 CHR 近似。
+  MMC5 纵向分屏按 CL 模式使用 PPU 的 fine Y 滚动，不模拟 SL 模式；
+  sprite 0 hit 检测与 $2000/$2001 镜像解码沿用通用路径，未逐拍建模。
   VRC2/4 合卡 CHR 高位与 $C007 weirdo 行为未实现。
   VRC6、VRC2/4 的 IRQ 计数器在现有扫描线回调里按 CPU 周期步进累加，
   IRQ 边沿精度约一条扫描线；Bandai EEPROM 只模拟 24C01/24C02 串行
   状态机，不含模拟时序、写周期延时和页写超时。
-  上述新增 mapper 与存档路径仅通过主机端静态/模型探针（117 项全过）
-  和交叉编译核对，尚未在真机 CG20/CG50 上逐游戏验证。
+  上述新增 mapper 与存档路径通过主机端探针（132 项全过）和交叉编译
+  核对，尚未在真机 CG20/CG50 上逐游戏验证。

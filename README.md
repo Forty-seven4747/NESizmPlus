@@ -33,7 +33,7 @@ The main menu lists the five most recently played ROMs. Selecting the ROM of the
 
 MMC1/2/3/4/6, CNROM, NROM, UNROM, AxROM, GxROM, BNROM, Color Dreams, NINA-03/06, Camerica, Sunsoft 3/4/5, RAMBO-1, JF-11/14, VRC1, VRC2/VRC4 (21/22/23/25), VRC3, VRC6 (24/26), MMC5, Bandai FCG (16/159), CNROM with protection (185), Nanjing 163, MMC3 multicarts (37/44/45/47/49/52, 15, 59).
 
-Known limitations: VRC6/VRC2-4/MMC5 expansion audio is silent; MMC5 extended attributes, split/fill mode, 8x16 CHR split and ExRAM names are approximated; VRC6/VRC2-4 IRQs are scanline-accurate; Bandai EEPROM has no analog timing; rendering is scanline based, not cycle-exact. The added mappers were checked with a host-side probe, not yet game by game on a calculator.
+Known limitations: VRC6/VRC2-4/MMC5 expansion audio is silent; MMC5 vertical split uses CL-mode fine scroll; VRC6/VRC2-4 IRQs are scanline-accurate; Bandai EEPROM has no analog timing; rendering is scanline based, not cycle-exact. The added mappers were checked with a host-side probe, not yet game by game on a calculator.
 
 ## Building
 

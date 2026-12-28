@@ -40,6 +40,7 @@ nes_cart::nes_cart() : writeSpecial(NULL) {
 	romDataOffset = 16;
 	ramMappedSlots = 0;
 	scanlineClock = NULL;
+	memset(&mmc5, 0, sizeof(mmc5));
 }
 
 void nes_cart::allocateBanks(unsigned char* staticAlloced) {
@@ -419,6 +420,7 @@ bool nes_cart::setupMapper() {
 
 	clearCacheData();
 
+	memset(&mmc5, 0, sizeof(mmc5));
 	memset(registers, 0, sizeof(registers));
 	memset(programBanks, 0xFF, sizeof(programBanks));
 	memset(chrBanks, 0xFF, sizeof(chrBanks));
@@ -874,4 +876,57 @@ void nes_cart::rollbackClocks(unsigned int clockCount) {
 			Mapper69_LASTCOUNTERCLK -= clockCount;
 		}
 	}
+}
+
+static uint8 mmc5ZeroName[1024];
+
+bool nes_cart::MMC5_IndependentSpriteMode() const {
+	return mmc5.active && (mmc5.ppuCtrl & PPUCTRL_SPRSIZE) && (mmc5.ppuMask & 0x18) == 0x18;
+}
+
+bool nes_cart::MMC5_SubstitutionsEnabled() const {
+	return mmc5.active && (mmc5.ppuMask & 0x18) == 0x18;
+}
+
+void nes_cart::MMC5_MonitorPPUCTRL(uint8 value) {
+	mmc5.ppuCtrl = value;
+	if (mapper == 5) MMC5_SyncChrSets();
+}
+
+void nes_cart::MMC5_MonitorPPUMASK(uint8 value) {
+	mmc5.ppuMask = value;
+	if (mapper == 5) MMC5_SyncChrSets();
+}
+
+uint8* nes_cart::MMC5_ChrPointer(int bank1K, int offset) {
+	if (!numCHRBanks) {
+		return nesPPU.chrPages[0] + ((bank1K & 7) << 10) + offset;
+	}
+	int count = numCHRBanks * 8;
+	bank1K %= count;
+	if (bank1K < 0) bank1K += count;
+	int fileOffset = romDataOffset + 16384 * numPRGBanks + bank1K * 1024 + offset;
+	return blocks[fileOffset >> 12] + (fileOffset & 0xFFF);
+}
+
+uint8* nes_cart::MMC5_NametablePointer(unsigned int address) {
+	unsigned int off = address & 0x3FF;
+	int nt = (address >> 10) & 3;
+	int sel = (registers[7] >> (nt * 2)) & 3;
+	if (sel <= 1) {
+		return &nesPPU.nameTables[sel].table[off];
+	}
+	if (sel == 2) {
+		if (mmc5.exramMode <= 1) return &mmc5.exram[off];
+		return &mmc5ZeroName[off];
+	}
+	if (mmc5.exramMode == 1) return &mmc5.exram[off];
+	static uint8 fillName[1024];
+	if (off < 960) {
+		memset(fillName, (uint8)registers[8], 960);
+		uint8 attr = (uint8)(registers[9] & 3);
+		uint8 rep = attr | (attr << 2) | (attr << 4) | (attr << 6);
+		memset(fillName + 960, rep, 64);
+	}
+	return &fillName[off];
 }

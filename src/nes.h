@@ -63,6 +63,20 @@ struct nes_cached_bank {
 	}
 };
 
+struct mmc5_state {
+	unsigned char exram[1024];
+	int16 chrA[8];
+	int16 chrB[8];
+	int16 chrData[8];
+	unsigned char exramMode;
+	unsigned char splitControl;
+	unsigned char splitScroll;
+	unsigned char splitBank;
+	unsigned char ppuMask;
+	unsigned char ppuCtrl;
+	unsigned char active;
+};
+
 // specifications about the cart, rom file, mapper, etc
 struct nes_cart {
 	nes_cart();
@@ -87,6 +101,8 @@ struct nes_cart {
 	int isBatteryBacked;			// 0 if no battery backup
 	int isPAL;						// 1 if PAL, 0 if NTSC
 	int isLowPRGROM;				// 1 if low prg rom at 0x6000 is available
+
+	mmc5_state mmc5;
 
 	// up to 32 internal registers
 	unsigned int registers[32];
@@ -287,6 +303,14 @@ struct nes_cart {
 	void MMC5_Sync();
 	void MMC5_StateLoaded();
 	void MMC5_ReadLatch();
+	void MMC5_MonitorPPUCTRL(uint8 value);
+	void MMC5_MonitorPPUMASK(uint8 value);
+	bool MMC5_IndependentSpriteMode() const;
+	bool MMC5_SubstitutionsEnabled() const;
+	void MMC5_SyncChrSets();
+	void MMC5_ApplySpriteChr();
+	uint8* MMC5_ChrPointer(int bank1K, int offset);
+	uint8* MMC5_NametablePointer(unsigned int address);
 
 	void setupMapper16_Bandai();
 	void Bandai_Sync();
@@ -457,6 +481,9 @@ struct nes_ppu {
 			// pattern table memory
 			return &chrPages[address >> 12][address & 0x0FFF];
 		} else if (address < 0x3F00 || mirrorBehindPalette) {
+			if (nesCart.mapper == 5) {
+				return nesCart.MMC5_NametablePointer(address);
+			}
 			// name table memory
 			switch (mirror) {
 				case nes_mirror_type::MT_HORIZONTAL:
@@ -539,6 +566,8 @@ struct nes_ppu {
 	static void renderScanline_HorzMirror(nes_ppu& ppu);
 	static void renderScanline_VertMirror(nes_ppu& ppu);
 	static void renderScanline_4PaneMirror(nes_ppu& ppu);
+	static void renderScanline_MMC5(nes_ppu& ppu);
+	void dispatchRenderScanline();
 };
 
 void renderProgressBar(int percent);

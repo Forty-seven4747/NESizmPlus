@@ -195,6 +195,7 @@ void nes_ppu::writeReg(unsigned int regNum, unsigned char value) {
 				mainCPU.nextClocks = mainCPU.clocks + 1;	// force an NMI check AFTER the next instruction
 			}
 			PPUCTRL = value;
+			nesCart.MMC5_MonitorPPUCTRL(value);
 			break;
 		case 0x01:	// PPUMASK
 			if (value != PPUMASK) {
@@ -204,6 +205,7 @@ void nes_ppu::writeReg(unsigned int regNum, unsigned char value) {
 				}
 
 				PPUMASK = value;
+				nesCart.MMC5_MonitorPPUMASK(value);
 			}
 			break;
 		case 0x02:  
@@ -480,7 +482,7 @@ void nes_ppu::step() {
 		// non-resolved but active scanline (may cause sprite 0 collision)
 		if (canSprite0Hit()) {
 			if (!skipFrame) {
-				renderScanline(*this);
+				dispatchRenderScanline();
 			} else {
 				fastSprite0(false);
 			}
@@ -501,7 +503,7 @@ void nes_ppu::step() {
 
 		// rendered scanline
 		if (!skipFrame) {
-			renderScanline(*this);
+			dispatchRenderScanline();
 
 			if (dirtyPalette) {
 				resolveWorkingPalette();
@@ -523,7 +525,7 @@ void nes_ppu::step() {
 		// non-resolved scanline
 		if (canSprite0Hit()) {
 			if (!skipFrame) {
-				renderScanline(*this);
+				dispatchRenderScanline();
 			} else {
 				fastSprite0(false);
 			}
@@ -877,7 +879,13 @@ void static renderOAM(nes_ppu& ppu) {
 
 					// determine tile index
 					unsigned char* tile;
-					if (sprite16) {
+					if (nesCart.mmc5.active) {
+						const int16* spriteBanks = nesCart.MMC5_IndependentSpriteMode() ? nesCart.mmc5.chrA : nesCart.mmc5.chrData;
+						unsigned int ppuAddr = sprite16
+							? (((curObj[1] & 0xFE) << 4) | ((curObj[1] & 1) << 12) | ((yCoord & 8) << 1) | (yCoord & 7))
+							: ((patternOffset << 12) | (curObj[1] << 4) | yCoord);
+						tile = nesCart.MMC5_ChrPointer(spriteBanks[ppuAddr >> 10], ppuAddr & 0x3FF);
+					} else if (sprite16) {
 						tile = ppu.chrPages[curObj[1] & 1] + ((curObj[1] & 0xFE) << 4) + ((yCoord & 8) << 1) + (yCoord & 7);
 					} else {
 						tile = patternTable + (curObj[1] << 4) + yCoord;
@@ -1453,6 +1461,117 @@ void nes_ppu::renderScanline_VertMirror(nes_ppu& ppu) {
 
 void nes_ppu::renderScanline_4PaneMirror(nes_ppu& ppu) {
 	renderScanline_VertMirror_Latched<false, true>(ppu);
+}
+
+void nes_ppu::renderScanline_MMC5(nes_ppu& ppu) {
+	TIME_SCOPE_NAMED(scanline_mmc5);
+
+	DebugAssert(ppu.scanline >= 1 && ppu.scanline <= 240);
+
+	int line = ppu.scanline - 1;
+	if (ppu.scrollY < 240) {
+		line += ppu.scrollY;
+	} else {
+		line += ppu.scrollY - 256;
+	}
+
+	if ((ppu.PPUMASK & PPUMASK_SHOWBG) && line >= 0) {
+		const uint8* exram = nesCart.mmc5.exram;
+		const uint8 ntLayout = (uint8)nesCart.registers[7];
+		const bool substitutions = nesCart.MMC5_SubstitutionsEnabled();
+		const bool extAttr = substitutions && nesCart.mmc5.exramMode == 1;
+		const bool independent = nesCart.MMC5_IndependentSpriteMode();
+		const bool splitEnabled = substitutions && nesCart.mmc5.exramMode <= 1
+			&& (nesCart.mmc5.splitControl & 0x80);
+		const int splitThreshold = nesCart.mmc5.splitControl & 0x1F;
+		const bool splitRight = (nesCart.mmc5.splitControl & 0x40) != 0;
+		const int splitY = (nesCart.mmc5.splitScroll + (int)ppu.scanline - 1) % 240;
+		const int splitRow = splitY >> 3;
+		const int fineY = line & 7;
+		const int scrollX = ppu.SCROLLX + ((ppu.PPUCTRL & PPUCTRL_FLIPXTBL) ? 256 : 0);
+		const int startTileX = scrollX >> 4;
+		const int baseNT = ppu.flipY ? 2 : 0;
+		const int bgTable = (ppu.PPUCTRL & PPUCTRL_BGDTABLE) ? 4 : 0;
+
+		uint8* buffer = ppu.scanlineBuffer;
+		for (int fetch = 0; fetch < 34; fetch++) {
+			int tileX = startTileX + fetch;
+			int tileY = line >> 3;
+			int ntIndex = baseNT | ((tileX >> 5) & 1);
+			if (tileY >= 30) {
+				ntIndex ^= 2;
+				tileY -= 30;
+			}
+			int ntCol = tileX & 31;
+			int ntPos = (tileY << 5) | ntCol;
+			int attrOff = ((tileY >> 2) << 3) | (ntCol >> 2);
+			int attrShift = ((tileY & 2) << 1) | (ntCol & 2);
+			int sel = (ntLayout >> (ntIndex * 2)) & 3;
+
+			uint8 chr;
+			uint8 palette;
+			uint8* pattern;
+			const bool inSplit = splitEnabled && (splitRight ? (fetch >= splitThreshold) : (fetch < splitThreshold));
+
+			if (inSplit) {
+				chr = exram[(splitRow << 5) | (fetch & 31)];
+				uint8 attr = (sel <= 1) ? ppu.nameTables[sel].attr[attrOff]
+					: (sel == 2 ? exram[0x3C0 | attrOff] : (uint8)(nesCart.registers[9] & 3));
+				palette = (attr >> attrShift) & 3;
+				int addr12 = (chr << 4) | fineY;
+				pattern = nesCart.MMC5_ChrPointer(nesCart.mmc5.splitBank * 4 + (addr12 >> 10), addr12 & 0x3FF);
+			} else {
+				if (sel <= 1) {
+					chr = ppu.nameTables[sel].table[ntPos];
+				} else if (sel == 2) {
+					chr = (nesCart.mmc5.exramMode <= 1) ? exram[ntPos] : 0;
+				} else {
+					chr = (uint8)nesCart.registers[8];
+				}
+
+				if (extAttr) {
+					uint8 ea = exram[ntPos & 0x3FF];
+					palette = ea >> 6;
+					int bank4K = (ea & 0x3F) | ((nesCart.registers[27] & 3) << 6);
+					int addr12 = (chr << 4) | fineY;
+					pattern = nesCart.MMC5_ChrPointer(bank4K * 4 + (addr12 >> 10), addr12 & 0x3FF);
+				} else {
+					if (sel <= 1) {
+						palette = (ppu.nameTables[sel].attr[attrOff] >> attrShift) & 3;
+					} else if (sel == 2) {
+						palette = (exram[0x3C0 | attrOff] >> attrShift) & 3;
+					} else {
+						palette = (uint8)nesCart.registers[9] & 3;
+					}
+					int slot = (chr >> 6) + bgTable;
+					int bank1K = independent ? nesCart.mmc5.chrB[slot] : nesCart.mmc5.chrData[slot];
+					pattern = nesCart.MMC5_ChrPointer(bank1K, ((chr & 63) << 4) | fineY);
+				}
+			}
+
+			uint32 unrolledPalette = (uint32)palette << 2;
+			UnrollPalette(unrolledPalette);
+			RenderToScanline(pattern, 0, unrolledPalette, buffer);
+			buffer += 8;
+		}
+	} else {
+		for (int i = 0; i < 288; i++) {
+			ppu.scanlineBuffer[i] = 0;
+		}
+		if (ppu.causeDecrement) {
+			ppu.scrollY--;
+		}
+	}
+
+	ppu.doOAMRender();
+}
+
+void nes_ppu::dispatchRenderScanline() {
+	if (nesCart.mapper == 5) {
+		renderScanline_MMC5(*this);
+	} else {
+		renderScanline(*this);
+	}
 }
 
 void nes_ppu::setMirrorType(int withType) {

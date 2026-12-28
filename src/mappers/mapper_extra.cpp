@@ -78,9 +78,12 @@ void releaseIrqLine() {
 // CHR banking: CHR_MODE selects 8/4/2/1 KB banks. The register index used
 // depends on the selected size and the bank number is always in units of
 // that size.
-// Two CHR register sets exist ($5120-$5127 and $5128-$512B); the last set
-// written supplies all CHR fetches here (the 8x16 per-sprite/background
-// split, ExRAM attributes and fill mode are not modelled).
+// Two CHR register sets exist ($5120-$5127 and $5128-$512B). With 8x16
+// sprites and rendering enabled, set A supplies sprites and set B supplies
+// background; otherwise set A supplies both and the last set written supplies
+// PPUDATA reads. Extended attributes ($5104=1) override background CHR with
+// per-tile 4 KB banks from ExRAM. $5105 selects CIRAM, ExRAM or fill-mode
+// nametables, and $5200-$5202 provide a vertical split region.
 // Scanline IRQ: 8-bit counter compared with $5203 while rendering is active.
 
 namespace mmc5 {
@@ -174,14 +177,28 @@ int chrBankForSet(int baseSlot, int registerCount, int ppuSlot) {
 	}
 }
 
-void syncChr() {
-	if (!nesCart.numCHRBanks) return;
-	const bool useSetB = slot(CHR_SET_IN_USE) != 0;
-	const int base = useSetB ? CHR_B : CHR_A;
-	const int count = useSetB ? 4 : 8;
-	for (int i = 0; i < 8; i++) {
-		nesCart.MapCharacterBanks(i, chr1K(chrBankForSet(base, count, i)), 1);
+void refreshExramMap() {
+	if (nesCart.mmc5.exramMode >= 2) {
+		mainCPU.setMap(0x5C, 4, nesCart.mmc5.exram);
+	} else {
+		mainCPU.setMapOpenBus(0x5C, 4);
 	}
+}
+
+void syncChr() {
+	if (!nesCart.numCHRBanks) {
+		for (int i = 0; i < 8; i++) {
+			nesCart.mmc5.chrA[i] = (int16)i;
+			nesCart.mmc5.chrB[i] = (int16)i;
+			nesCart.mmc5.chrData[i] = (int16)i;
+		}
+		return;
+	}
+	for (int i = 0; i < 8; i++) {
+		nesCart.mmc5.chrA[i] = (int16)chr1K(chrBankForSet(CHR_A, 8, i));
+		nesCart.mmc5.chrB[i] = (int16)chr1K(chrBankForSet(CHR_B, 4, i));
+	}
+	nesCart.MMC5_SyncChrSets();
 }
 
 void syncNametables() {
@@ -197,7 +214,6 @@ void syncNametables() {
 	} else if (n0 == n1 && n1 == n2 && n2 == n3) {
 		nesPPU.setMirrorType(n0 == 1 ? nes_mirror_type::MT_SINGLE_UPPER : nes_mirror_type::MT_SINGLE);
 	} else {
-		// ExRAM and fill mode nametables are not rendered; mixed layouts use four panes.
 		nesPPU.setMirrorType(nes_mirror_type::MT_4PANE);
 	}
 }
@@ -215,9 +231,18 @@ void syncAll() {
 	syncNametables();
 	syncChr();
 	refreshReadBuffer();
+	refreshExramMap();
 }
 
 void onCpuWrite(unsigned int address, unsigned char value) {
+	if (address >= 0x5C00 && address <= 0x5FFF) {
+		uint8 mode = nesCart.mmc5.exramMode;
+		if (mode != 3) {
+			nesCart.mmc5.exram[address - 0x5C00] =
+				(mode == 2 || nesCart.MMC5_SubstitutionsEnabled()) ? value : 0;
+		}
+		return;
+	}
 	if (address >= 0x8000) {
 		if (address < 0xE000) {
 			const int window = (int)((address - 0x8000) >> 13);
@@ -239,6 +264,10 @@ void onCpuWrite(unsigned int address, unsigned char value) {
 		case 0x5101:
 			slot(CHR_MODE) = value & 3;
 			syncChr();
+			break;
+		case 0x5104:
+			nesCart.mmc5.exramMode = value & 3;
+			refreshExramMap();
 			break;
 		case 0x5105:
 			slot(NT_LAYOUT) = value;
@@ -283,6 +312,15 @@ void onCpuWrite(unsigned int address, unsigned char value) {
 			break;
 		case 0x5130:
 			slot(CHR_UPPER) = value & 3;
+			break;
+		case 0x5200:
+			nesCart.mmc5.splitControl = value;
+			break;
+		case 0x5201:
+			nesCart.mmc5.splitScroll = value;
+			break;
+		case 0x5202:
+			nesCart.mmc5.splitBank = value;
 			break;
 		case 0x5203:
 			slot(IRQ_SCANLINE) = value;
@@ -352,6 +390,12 @@ void powerOn() {
 	slot(PRG_RAM_BANK) = 0;
 	slot(FILL_TILE) = 0;
 	slot(FILL_ATTR) = 0;
+	nesCart.mmc5.exramMode = 0;
+	nesCart.mmc5.splitControl = 0;
+	nesCart.mmc5.splitScroll = 0;
+	nesCart.mmc5.splitBank = 0;
+	nesCart.mmc5.ppuMask = 0;
+	nesCart.mmc5.ppuCtrl = 0;
 }
 
 }
@@ -1124,10 +1168,24 @@ void nes_cart::setupMapper5_MMC5() {
 	writeSpecial = mmc5::onCpuWrite;
 	scanlineClock = mmc5::onScanline;
 	cachedBankCount = availableROMBanks;
+	memset(&mmc5, 0, sizeof(mmc5));
+	mmc5.active = 1;
 	mmc5::powerOn();
 	if (numCHRBanks == 0) allocateChrRam();
 	else MapCharacterBanks(0, 0, 8);
 	mmc5::syncAll();
+}
+
+void nes_cart::MMC5_SyncChrSets() {
+	const bool useB = (registers[26] != 0);
+	for (int i = 0; i < 8; i++) {
+		mmc5.chrData[i] = useB ? mmc5.chrB[i] : mmc5.chrA[i];
+	}
+	if (numCHRBanks) {
+		for (int i = 0; i < 8; i++) MapCharacterBanks(i, mmc5.chrData[i], 1);
+	} else {
+		bDirtyChrBanks = false;
+	}
 }
 
 void nes_cart::MMC5_Sync() {
@@ -1135,6 +1193,8 @@ void nes_cart::MMC5_Sync() {
 }
 
 void nes_cart::MMC5_StateLoaded() {
+	mmc5.ppuMask = nesPPU.PPUMASK;
+	mmc5.ppuCtrl = nesPPU.PPUCTRL;
 	mmc5::syncAll();
 }
 

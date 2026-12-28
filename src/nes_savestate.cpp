@@ -485,6 +485,7 @@ struct FCEUX_File {
 				HandleSubsection(ST_EXTRA, STB, 1);
 				HandleSubsection(ST_EXTRA, TRG, 1);
 				HandleSubsection(ST_EXTRA, MREG, 128);
+				HandleSubsection(ST_EXTRA, EXRM, 1032);
 				HandleSubsection(ST_EXTRA, PBOUT, 16);
 				HandleSubsection(ST_EXTRA, BNKS, 56);
 				HandleSubsection(ST_EXTRA, CPUS, 52);
@@ -955,6 +956,18 @@ struct FCEUX_File {
 		}
 	}
 
+	void Read_ST_EXTRA_EXRM(uint8* data, uint32 size) {
+		if (nesCart.mapper != 5) return;
+		memcpy(nesCart.mmc5.exram, data, 1024);
+		nesCart.mmc5.exramMode = data[1024];
+		nesCart.mmc5.splitControl = data[1025];
+		nesCart.mmc5.splitScroll = data[1026];
+		nesCart.mmc5.splitBank = data[1027];
+		nesCart.mmc5.ppuMask = data[1028];
+		nesCart.mmc5.ppuCtrl = data[1029];
+		nesCart.mmc5.active = 1;
+	}
+
 	void Read_ST_EXTRA_PBOUT(uint8* data, uint32 size) {
 		nesCart.prgBankOuter = (int32)ReadLe32(data);
 		nesCart.prgBankMask = (int32)ReadLe32(data + 4);
@@ -1237,6 +1250,20 @@ struct FCEUX_File {
 				int pos = 0;
 				for (int i = 0; i < 32; i++) PackLe32(mreg, pos, nesCart.registers[i]);
 				WriteChunk_Data("MREG", 128, mreg);
+			}
+
+			if (nesCart.mapper == 5) {
+				uint8 exrm[1032];
+				memcpy(exrm, nesCart.mmc5.exram, 1024);
+				exrm[1024] = nesCart.mmc5.exramMode;
+				exrm[1025] = nesCart.mmc5.splitControl;
+				exrm[1026] = nesCart.mmc5.splitScroll;
+				exrm[1027] = nesCart.mmc5.splitBank;
+				exrm[1028] = nesCart.mmc5.ppuMask;
+				exrm[1029] = nesCart.mmc5.ppuCtrl;
+				exrm[1030] = 0;
+				exrm[1031] = 0;
+				WriteChunk_Data("EXRM", sizeof(exrm), exrm);
 			}
 
 			{
