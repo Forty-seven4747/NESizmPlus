@@ -328,6 +328,17 @@ src/mappers/mapper_extra.cpp、src/nes_savestate.cpp）
   任一失败或提前返回路径都会自动清除进度条；百分比用 64 位乘法避免溢出。
   进度逻辑经主机端确定性探针 10 项全过；交叉编译通过，真机未验证。
 
+AccuracyCoin 零开销精度修正（src/nes_cpu.h、src/nes_cpu.cpp、src/nes_ppu.cpp、src/nes.h、src/nes_input.cpp）：
+  只改初始化、内存映射、寄存器和总线读写，不引入逐周期 CPU 或逐点 PPU 开销：
+  复位向量不再压栈，SP 保持 0xFD，P 为 I|unused（0x24），PC 取 $FFFC/$FFFD；
+  $4100-$4FFF 改映射 open bus，不再镜像 $4000-$40FF 的 APU/IO；
+  CPU 读写维护 dataBus，open bus 页返回最近一次总线值（替换固定递增值表）；
+  写 $2002 只更新低 5 位总线，不覆盖 VBlank/sprite0/overflow 高 3 位；
+  $2007 分离 ppuReadBuffer 与返回锁存：读调色板直接返回 palette 数据，
+  读缓冲装自增前地址背后的 nametable 字节，写 CHR ROM 忽略写但更新总线；
+  手柄 P2 首次移位读修正为 P2_A，strobe=1 时每次读返回实时 A 键。
+  主机端确定性探针 22 项全过（research/host/probe_accuracy.py）。
+
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。
   MMC5 纵向分屏按 CL 模式使用 PPU 的 fine Y 滚动，不模拟 SL 模式；

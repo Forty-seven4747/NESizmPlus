@@ -105,18 +105,11 @@ void nes_ppu::midFrameScrollUpdate() {
 }
 
 void nes_ppu::prepPPUREAD(unsigned int address) {
-	if (address < 0x3F00) {
-		memoryMap[7] = *resolveMemoryAddress(address, false);
-	} else {
-		// palette special case
-		memoryMap[7] = *resolveMemoryAddress(address, true);
-	}
+	// palette addresses buffer the nametable byte behind the palette
+	ppuReadBuffer = *resolveMemoryAddress(address, address >= 0x3F00);
 }
 
 void nes_ppu::latchedReg(unsigned int addr) {
-	// if this occurs we will need to add mirroring into our latched PPU memory map (an extra 16 clks or so)
-	DebugAssert(addr < 0x2008);
-
 	addr = addr & 0x7;
 	if (addr == 0x02) {
 		DebugAssert(PPUSTATUS == memoryMap[2]);
@@ -147,14 +140,8 @@ void nes_ppu::latchedReg(unsigned int addr) {
 		writeToggle = 0;
 	} else if (addr == 0x07) {
 		unsigned int address = ((ADDRHI << 8) | ADDRLO) & 0x3FFF;
-		unsigned int newAddress = address;
+		unsigned int newAddress = address + ((PPUCTRL & PPUCTRL_VRAMINC) ? 32 : 1);
 
-		// auto increment
-		if (PPUCTRL & PPUCTRL_VRAMINC) {
-			newAddress += 32;
-		} else {
-			newAddress += 1;
-		}
 		ADDRHI = (newAddress & 0xFF00) >> 8;
 		ADDRLO = (newAddress & 0xFF);
 
@@ -166,8 +153,9 @@ void nes_ppu::latchedReg(unsigned int addr) {
 		memoryMap[5] = val;
 		memoryMap[6] = val;
 
-		// latch previous address for next read unless we are in the palette memory
-		prepPPUREAD(address < 0x3F00 ? address : newAddress);
+		// buffer comes from the pre-increment address; palette addresses read palette data directly
+		prepPPUREAD(address);
+		memoryMap[7] = (newAddress >= 0x3F00) ? *resolveMemoryAddress(newAddress, false) : ppuReadBuffer;
 	} else if (addr == 0x04) {
 		unsigned char val = oam[OAMADDR];
 
@@ -208,9 +196,8 @@ void nes_ppu::writeReg(unsigned int regNum, unsigned char value) {
 				nesCart.MMC5_MonitorPPUMASK(value);
 			}
 			break;
-		case 0x02:  
-			SetPPUSTATUS(value);
-			return;
+		case 0x02:
+			break;
 		case 0x03:  // OAMADDR
 			OAMADDR = value;
 			memoryMap[4] = oam[OAMADDR];
@@ -238,6 +225,7 @@ void nes_ppu::writeReg(unsigned int regNum, unsigned char value) {
 		case 0x06:  // ADDRHI/LO
 		{
 			// address writes always effect nametable and scroll bits as well, and will copy result mid-render
+			bool secondWrite = (writeToggle == 1);
 
 			if (writeToggle == 1) {
 				// effects coarse scrollX, and scrollY, and applies write to Y scroll mid frame if need be
@@ -260,10 +248,9 @@ void nes_ppu::writeReg(unsigned int regNum, unsigned char value) {
 
 			writeToggle = 1 - writeToggle;
 
-			int newAddress = ((ADDRHI << 8) | ADDRLO) & 0x3FFF;
-			// palette available immediately
-			if (newAddress >= 0x3F00) {
-				prepPPUREAD(newAddress);
+			if (secondWrite) {
+				int newAddress = ((ADDRHI << 8) | ADDRLO) & 0x3FFF;
+				memoryMap[7] = (newAddress >= 0x3F00) ? *resolveMemoryAddress(newAddress, false) : ppuReadBuffer;
 			}
 			break;
 		}
@@ -277,13 +264,11 @@ void nes_ppu::writeReg(unsigned int regNum, unsigned char value) {
 				value = value & 0x3F; // mask palette values
 			}
 
-			// discard writes to CHR ROM when it is ROM
-			if (address < 0x2000 && nesCart.numCHRBanks) {
-				break;
+			// discard writes to CHR ROM when it is ROM, but still update the data bus
+			if (address >= 0x2000 || !nesCart.numCHRBanks) {
+				*resolveMemoryAddress(address, false) = value;
 			}
-
-			// address will be incremented after the instruction due to latching
-			*resolveMemoryAddress(address, false) = value;
+			memoryMap[7] = value;
 
 #if TRACE_DEBUG
 			if (address - ((PPUCTRL & PPUCTRL_VRAMINC) ? 32 : 1) == ppuWriteBreakpoint) {

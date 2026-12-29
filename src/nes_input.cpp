@@ -145,24 +145,22 @@ void input_writeStrobe(unsigned char value) {
 }
 
 void input_readController1() {
-	if (!curStrobe) {
-		if (buttonMarch1 < 8) {
-			// the first induced latch will be due to a latched write to $4016, which is why buttonMatch is preincremented for controller 1
-			mainCPU.specialMemory[0x16] = readButton(buttonMarch1++) | 0x40;
-		} else {
-			mainCPU.specialMemory[0x16] = 0x41;
-		}
+	if (curStrobe) {
+		mainCPU.specialMemory[0x16] = readButton(NES_P1_A) | 0x40;
+	} else if (buttonMarch1 < 8) {
+		mainCPU.specialMemory[0x16] = readButton(buttonMarch1++) | 0x40;
+	} else {
+		mainCPU.specialMemory[0x16] = 0x41;
 	}
 }
 
 void input_readController2() {
-	// not currently supported
-	if (!curStrobe) {
-		if (buttonMarch2 < 8) {
-			buttonMarch2++;
-			mainCPU.specialMemory[0x17] = readButton(buttonMarch2 + NES_P2_A) | 0x40;
-		} else {
-			mainCPU.specialMemory[0x17] = 0x41;
-		}
+	if (curStrobe) {
+		mainCPU.specialMemory[0x17] = readButton(NES_P2_A) | 0x40;
+	} else if (buttonMarch2 < 8) {
+		mainCPU.specialMemory[0x17] = readButton(buttonMarch2 + NES_P2_A) | 0x40;
+		buttonMarch2++;
+	} else {
+		mainCPU.specialMemory[0x17] = 0x41;
 	}
 }

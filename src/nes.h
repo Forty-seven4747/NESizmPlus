@@ -412,6 +412,9 @@ struct nes_ppu {
 	// register write toggle
 	int writeToggle;
 
+	// buffered value for $2007 reads
+	unsigned char ppuReadBuffer;
+
 	void prepPPUREAD(unsigned int address);
 	void latchedReg(unsigned int addr);
 	void writeReg(unsigned int regNum, unsigned char value);

@@ -2,6 +2,7 @@
 // inlined header file for cpu_6502 sub-struct so we can include NES specific functionality
 
 extern unsigned char openBus[256];
+extern unsigned char cpuDataBus;
 
 struct nes_cpu : public cpu_6502 {
 	// each 8 KB page access is stored to determine if we need to effect hardware from a read
@@ -29,16 +30,23 @@ struct nes_cpu : public cpu_6502 {
 	// memory map for special address (mirrored from 0x4000 to 0x6000)
 	unsigned char specialMemory[256];
 
+	FORCE_INLINE unsigned char readMapped(unsigned int addr) {
+		unsigned char* page = _map[addr >> 8];
+		if (page == openBus - ((addr >> 8) << 8)) {
+			memset(openBus, cpuDataBus, 256);
+		}
+		return cpuDataBus = page[addr];
+	}
+
 	FORCE_INLINE unsigned char read(unsigned int addr) {
 		addr &= 0xFFFF;
 		accessTable[addr >> 13] = addr;
-		return _map[addr >> 8][addr];
+		return readMapped(addr);
 	}
 
 	FORCE_INLINE unsigned char readNonIO(unsigned int addr) {
 		addr &= 0xFFFF;
-		DebugAssert(addr < 0x2000 || addr >= 0x5000); // shouldn't occur in special memory
-		return _map[addr >> 8][addr];
+		return readMapped(addr);
 	}
 
 	FORCE_INLINE unsigned char* getNonIOMem(unsigned int addr) {
@@ -48,6 +56,7 @@ struct nes_cpu : public cpu_6502 {
 
 	FORCE_INLINE void write(unsigned int addr, unsigned char value) {
 		addr &= 0xFFFF;
+		cpuDataBus = value;
 		if (addr >= 0x2000) {
 			writeSpecial(addr, value);
 		} else {

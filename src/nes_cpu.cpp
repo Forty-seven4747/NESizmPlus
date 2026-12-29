@@ -6,6 +6,7 @@
 #include "nes.h"
 
 nes_cpu mainCPU ALIGN(256);
+unsigned char cpuDataBus = 0;
 
 void nes_cpu::latchedSpecial(unsigned int addr) {
 	if (addr == 0x4015) {
@@ -55,8 +56,11 @@ void nes_cpu::mapDefaults() {
 	for (int m = 0x00; m < 0x20; m++) {
 		setMap(m + 0x00, 1, &RAM[(m & 0x7) * 0x100]);
 		setMap(m + 0x20, 1, nesPPU.memoryMap);
-		setMap(m + 0x40, 1, specialMemory);
 	}
+
+	// 0x4000 - 0x40FF is APU/IO; 0x4100 - 0x4FFF is open bus
+	setMap(0x40, 1, specialMemory);
+	setMapOpenBus(0x41, 15);
 
 	// wrap around
 	_map[0x100] = _map[0];
@@ -105,8 +109,10 @@ void nes_cpu::reset() {
 	irqClock[2] = 0;
 	irqClock[3] = 0;
 
-	// trigger reset interrupt
-	cpu6502_SoftwareInterrupt(0xFFFC);
+	// reset vector does not push to stack; SP stays 0xFD and I/unused flags are set
+	PC = readNonIO(0xFFFC) | (readNonIO(0xFFFD) << 8);
+	P = ST_INT | ST_UNUSED;
+	clocks += 7;
 }
 
 void cpu6502_IRQ(int irqBit) {
