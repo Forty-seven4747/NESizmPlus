@@ -684,6 +684,7 @@ void nes_ppu::step() {
 		mainCPU.syncClocks();
 
 	} else if (scanline == 243) {
+		nesCart.FinishScreenshot();
 		// frame is over, don't run until scanline 262, so add 18 scanlines worth (2047 extra clocks!)
 		if (nesCart.isPAL == 0) {
 			mainCPU.ppuClocks += 18 * (341 / 3) + 12;

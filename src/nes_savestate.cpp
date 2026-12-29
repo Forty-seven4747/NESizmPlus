@@ -1792,8 +1792,30 @@ static int NextShotIndex(const char* stem) {
 	return maxIndex + 1;
 }
 
+static struct {
+	int state;
+	int fileID;
+	int width;
+	int capturedRows;
+	bool failed;
+	uint16 name[256];
+	uint16 temp[256];
+} shotJob = { 0, -1, 0, 0, false, {0}, {0} };
+
+static void AbortScreenshot() {
+	if (shotJob.fileID >= 0) {
+		Bfile_CloseFile_OS(shotJob.fileID);
+		shotJob.fileID = -1;
+	}
+	if (shotJob.state != 0) {
+		Bfile_DeleteEntry(shotJob.temp);
+	}
+	shotJob.state = 0;
+}
+
 bool nes_cart::SaveScreenshot() {
 	TimerPauseGuard timerGuard;
+	AbortScreenshot();
 
 	uint16 dirName[32];
 	Bfile_StrToName_ncpy(dirName, thumbDir, 31);
@@ -1813,22 +1835,14 @@ bool nes_cart::SaveScreenshot() {
 	Bfile_StrToName_ncpy(tempName, shotTempFile, 255);
 	Bfile_DeleteEntry(tempName);
 
-	int shotX = 72;
 	int shotW = 240;
 	const int stretch = nesSettings.GetSetting(ST_StretchScreen);
 	if (stretch == 1) {
-		shotX = 42;
 		shotW = 300;
 	} else if (stretch == 2) {
-		shotX = 12;
 		shotW = 360;
 	}
-	shotX += nesPPU.scanlineOffset;
-	if (shotX < 0) shotX = 0;
-	if (shotX + shotW > LCD_WIDTH_PX) shotW = LCD_WIDTH_PX - shotX;
-
-	const int shotY = 0;
-	const int shotH = LCD_HEIGHT_PX;
+	const int shotH = 216;
 	const int32 headerBytes = 54;
 	const int32 rowBytes = shotW * 3;
 	const int32 pixelBytes = rowBytes * shotH;
@@ -1863,75 +1877,87 @@ bool nes_cart::SaveScreenshot() {
 	if (Bfile_CreateEntry_OS(tempName, CREATEMODE_FILE, (size_t*)&createSize) != 0) {
 		return false;
 	}
-
-	uint8 chunkBuf[4096];
-	uint8 pix[3];
-	int32 headerLeft = headerBytes;
-	int32 srcRow = 0;
-	int32 srcCol = 0;
-	int comp = 0;
-	int32 written = 0;
-	bool success = true;
-	while (written < totalBytes) {
-		int32 chunk = totalBytes - written;
-		if (chunk > (int32)sizeof(chunkBuf)) chunk = sizeof(chunkBuf);
-
-		int32 filled = 0;
-		if (headerLeft > 0) {
-			int32 n = chunk < headerLeft ? chunk : headerLeft;
-			memcpy(chunkBuf, header + (headerBytes - headerLeft), n);
-			filled += n;
-			headerLeft -= n;
-		}
-		while (filled < chunk) {
-			if (comp == 0) {
-				uint16 c = Bdisp_GetPoint_DD(shotX + srcCol, shotY + shotH - 1 - srcRow);
-				uint8 b = c & 31;
-				uint8 g = (c >> 5) & 63;
-				uint8 r = (c >> 11) & 31;
-				pix[0] = (b << 3) | (b >> 2);
-				pix[1] = (g << 2) | (g >> 4);
-				pix[2] = (r << 3) | (r >> 2);
-			}
-			chunkBuf[filled++] = pix[comp++];
-			if (comp == 3) {
-				comp = 0;
-				if (++srcCol == shotW) {
-					srcCol = 0;
-					srcRow++;
-				}
-			}
-		}
-
-		int fileID = Bfile_OpenFile_OS(tempName, READWRITE, 0);
-		if (fileID < 0) {
-			success = false;
-			break;
-		}
-		if (written > 0 && Bfile_SeekFile_OS(fileID, written) < 0) {
-			Bfile_CloseFile_OS(fileID);
-			success = false;
-			break;
-		}
-		int res = Bfile_WriteFile_OS(fileID, chunkBuf, chunk);
-		Bfile_CloseFile_OS(fileID);
-		if (res < 0) {
-			success = false;
-			break;
-		}
-		written += chunk;
-	}
-
-	if (success) {
-		Bfile_DeleteEntry(shotName);
-		if (Bfile_RenameEntry(tempName, shotName) != 0) {
-			success = false;
-		}
-	}
-	if (!success) {
+	int fileID = Bfile_OpenFile_OS(tempName, READWRITE, 0);
+	if (fileID < 0) {
 		Bfile_DeleteEntry(tempName);
+		return false;
 	}
-	return success;
+	if (Bfile_WriteFile_OS(fileID, header, headerBytes) != headerBytes) {
+		Bfile_CloseFile_OS(fileID);
+		Bfile_DeleteEntry(tempName);
+		return false;
+	}
+
+	shotJob.state = 1;
+	shotJob.fileID = fileID;
+	shotJob.width = shotW;
+	shotJob.capturedRows = 0;
+	shotJob.failed = false;
+	memcpy(shotJob.name, shotName, sizeof(shotJob.name));
+	memcpy(shotJob.temp, tempName, sizeof(shotJob.temp));
+	return true;
+}
+
+void nes_cart::CaptureScanlineChunk(const unsigned short* data, int rowWidth, int startY, int lineCount) {
+	if (shotJob.state == 1) {
+		shotJob.state = 2;
+		shotJob.capturedRows = 0;
+	}
+	if (shotJob.state != 2 || shotJob.failed || shotJob.fileID < 0) {
+		return;
+	}
+	if (rowWidth != shotJob.width) {
+		shotJob.failed = true;
+		return;
+	}
+
+	uint8 lineBuf[360 * 3];
+	const int shotH = 216;
+	const int32 headerBytes = 54;
+	pauseUserTimer();
+	for (int i = 0; i < lineCount; i++) {
+		int y = startY + i;
+		if (y < 0 || y >= shotH) continue;
+		const unsigned short* row = data + rowWidth * i;
+		for (int x = 0; x < rowWidth; x++) {
+			uint16 c = row[x];
+			uint8 b = c & 31;
+			uint8 g = (c >> 5) & 63;
+			uint8 r = (c >> 11) & 31;
+			lineBuf[x * 3] = (b << 3) | (b >> 2);
+			lineBuf[x * 3 + 1] = (g << 2) | (g >> 4);
+			lineBuf[x * 3 + 2] = (r << 3) | (r >> 2);
+		}
+		int32 offset = headerBytes + (shotH - 1 - y) * rowWidth * 3;
+		if (Bfile_SeekFile_OS(shotJob.fileID, offset) < 0 ||
+			Bfile_WriteFile_OS(shotJob.fileID, lineBuf, rowWidth * 3) != rowWidth * 3) {
+			shotJob.failed = true;
+			break;
+		}
+		shotJob.capturedRows++;
+	}
+	resumeUserTimer();
+}
+
+void nes_cart::FinishScreenshot() {
+	if (shotJob.state != 2) {
+		return;
+	}
+	bool ok = !shotJob.failed && shotJob.capturedRows >= 216;
+	if (shotJob.fileID >= 0) {
+		Bfile_CloseFile_OS(shotJob.fileID);
+		shotJob.fileID = -1;
+	}
+	if (ok) {
+		Bfile_DeleteEntry(shotJob.name);
+		if (Bfile_RenameEntry(shotJob.temp, shotJob.name) != 0) {
+			ok = false;
+		}
+	}
+	if (!ok) {
+		Bfile_DeleteEntry(shotJob.temp);
+	}
+	shotJob.state = 0;
 }
 
 #define STATE_PANEL_X 8

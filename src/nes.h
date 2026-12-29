@@ -174,6 +174,8 @@ struct nes_cart {
 
 	// saves the current LCD screen as a 24-bit BMP in \NZMPL
 	bool SaveScreenshot();
+	void CaptureScanlineChunk(const unsigned short* data, int rowWidth, int startY, int lineCount);
+	void FinishScreenshot();
 
 	// shows the save slot menu (0-9); returns slot or -1 if cancelled
 	int SelectStateSlot(bool bSave);

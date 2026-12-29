@@ -259,9 +259,9 @@ void nes_ppu::resolveScanline(int scrollOffset) {
 
 		curScan++;
 		if (curScan == bufferLines || scanline == 232) {
-			// send DMA
-			const unsigned int scanBufferSize = curScan * 300 * 2;
-			flushScanBuffer(48 + scanlineOffset, 347 + scanlineOffset, scanline - 9 - curScan + 1, scanline - 9, scanBufferSize);
+			const int startY = scanline - 9 - curScan + 1;
+			nesCart.CaptureScanlineChunk(scanGroup[curDMABuffer], 300, startY, curScan);
+			flushScanBuffer(48 + scanlineOffset, 347 + scanlineOffset, startY, scanline - 9, curScan * 300 * 2);
 		}
 	} else if (nesSettings.GetSetting(ST_StretchScreen) == 2) {
 		const unsigned int bufferLines = 8;	// 720 bytes * 8 lines = 5760
@@ -275,8 +275,9 @@ void nes_ppu::resolveScanline(int scrollOffset) {
 
 		curScan++;
 		if (curScan == bufferLines) {
-			// send DMA
-			flushScanBuffer(18 + scanlineOffset, 377 + scanlineOffset, scanline - 9 - bufferLines + 1, scanline - 9, scanBufferSize);
+			const int startY = scanline - 9 - bufferLines + 1;
+			nesCart.CaptureScanlineChunk(scanGroup[curDMABuffer], 360, startY, bufferLines);
+			flushScanBuffer(18 + scanlineOffset, 377 + scanlineOffset, startY, scanline - 9, scanBufferSize);
 		}
 	} else {
 		const unsigned int bufferLines = 16;	// 480 bytes * 16 lines = 7680
@@ -290,8 +291,9 @@ void nes_ppu::resolveScanline(int scrollOffset) {
 
 		curScan++;
 		if (curScan == bufferLines) {
-			// send DMA
-			flushScanBuffer(78 + scanlineOffset, 317 + scanlineOffset, scanline - 9 - bufferLines + 1, scanline - 9, scanBufferSize);
+			const int startY = scanline - 9 - bufferLines + 1;
+			nesCart.CaptureScanlineChunk(scanGroup[curDMABuffer], 240, startY, bufferLines);
+			flushScanBuffer(78 + scanlineOffset, 317 + scanlineOffset, startY, scanline - 9, scanBufferSize);
 		}
 	}
 }
