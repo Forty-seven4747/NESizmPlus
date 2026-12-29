@@ -211,7 +211,14 @@ static void UnpackApuState(const uint8* data) {
 	nesAPU.inhibitIRQ = ReadLe32(data + pos) != 0; pos += 4;
 }
 
-static void beginProgress(int32 total) {
+static int progressNest = 0;
+
+void beginProgress(int32 total) {
+	if (progressNest++ > 0) {
+		progressTotal += total;
+		return;
+	}
+
 	progressTotal = total;
 	progressDone = 0;
 	progressLastPercent = 0;
@@ -221,13 +228,13 @@ static void beginProgress(int32 total) {
 	}
 }
 
-static void advanceProgress(int32 bytes) {
+void advanceProgress(int32 bytes) {
 	if (!progressActive) {
 		return;
 	}
 
 	progressDone += bytes;
-	int percent = progressTotal > 0 ? progressDone * 100 / progressTotal : 0;
+	int percent = progressTotal > 0 ? (int)((long long)progressDone * 100 / progressTotal) : 0;
 	if (percent > 100) percent = 100;
 	if (percent != progressLastPercent) {
 		progressLastPercent = percent;
@@ -235,8 +242,8 @@ static void advanceProgress(int32 bytes) {
 	}
 }
 
-static void endProgress() {
-	if (progressActive) {
+void endProgress() {
+	if (progressNest > 0 && --progressNest == 0 && progressActive) {
 		progressActive = false;
 		clearProgressBar();
 	}
@@ -2055,6 +2062,7 @@ static void DrawStateMenu(bool bSave, int selected, const bool* used, const bool
 			FillThumbArea(cellX, thumbY, 0x1082);
 		}
 		DrawStateCellFrame(i, i == selected, used[i]);
+		advanceProgress(1);
 	}
 	CalcType_Draw(&arial_small, "EXE: SELECT  DEL: DELETE  EXIT: CANCEL", px + 12, py + ph - 18, COLOR_DARKGRAY, 0, 0);
 
@@ -2116,15 +2124,18 @@ static bool DeleteSlotFiles(const char* romFile, int slot) {
 }
 
 int nes_cart::SelectStateSlot(bool bSave) {
-	if (!stateCache.valid || strcmp(stateCache.romFile, romFile) != 0) {
-		RefreshStateCache(romFile);
+	int selected = 0;
+	int result = -1;
+	{
+		ProgressGuard progress(12);
+		if (!stateCache.valid || strcmp(stateCache.romFile, romFile) != 0) {
+			RefreshStateCache(romFile);
+		}
+		advanceProgress(2);
+		DrawStateMenu(bSave, selected, stateCache.used, stateCache.hasThumb);
 	}
 	const bool* used = stateCache.used;
 	const bool* hasThumb = stateCache.hasThumb;
-
-	int selected = 0;
-	int result = -1;
-	DrawStateMenu(bSave, selected, used, hasThumb);
 
 	while (StateMenuKeyHeld()) {
 		StateMenuDelay();
@@ -2227,7 +2238,7 @@ bool nes_cart::LoadState(int slot) {
 		return false;
 	}
 
-	beginProgress(fileSize * 2);
+	ProgressGuard progress(fileSize * 2);
 	int32 loaded = 0;
 	bool readOk = true;
 	int fileID = Bfile_OpenFile_OS(saveStateName, READ, 0);
@@ -2251,7 +2262,6 @@ bool nes_cart::LoadState(int slot) {
 
 	if (!readOk) {
 		free(stateBuf);
-		endProgress();
 		return false;
 	}
 
@@ -2261,7 +2271,6 @@ bool nes_cart::LoadState(int slot) {
 	fceuxFile.memReadSize = fileSize;
 	if (!fceuxFile.ReadHeader()) {
 		free(stateBuf);
-		endProgress();
 		return false;
 	}
 	advanceProgress(sizeof(FCEUX_Header));
@@ -2277,7 +2286,6 @@ bool nes_cart::LoadState(int slot) {
 			handle = 0;
 		}
 		free(stateBuf);
-		endProgress();
 		return false;
 	}
 
@@ -2286,7 +2294,6 @@ bool nes_cart::LoadState(int slot) {
 
 	bool ok = (fceuxFile.hasError == SSE_NoError);
 	free(stateBuf);
-	endProgress();
 
 	if (!ok) {
 		return false;
@@ -2347,9 +2354,8 @@ bool nes_cart::SaveState(int slot) {
 	}
 	fceuxFile.memBuf = stateBuf;
 	fceuxFile.memPos = 0;
-	beginProgress(Size * 2);
+	ProgressGuard progress(Size * 2);
 	if (!fceuxFile.WriteState() || (int32)fceuxFile.memPos != Size) {
-		endProgress();
 		free(stateBuf);
 		return false;
 	}
@@ -2362,7 +2368,6 @@ bool nes_cart::SaveState(int slot) {
 
 	int32 createSize = Size;
 	if (Bfile_CreateEntry_OS(tempName, CREATEMODE_FILE, (size_t*)&createSize) != 0) {
-		endProgress();
 		free(stateBuf);
 		return false;
 	}
@@ -2400,7 +2405,6 @@ bool nes_cart::SaveState(int slot) {
 			CMT_Delay_micros((16 - elapsed) * 7812);
 		}
 	}
-	endProgress();
 	free(stateBuf);
 
 	if (success) {

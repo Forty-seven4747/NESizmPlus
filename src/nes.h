@@ -574,6 +574,15 @@ struct nes_ppu {
 
 void renderProgressBar(int percent);
 void clearProgressBar();
+void beginProgress(int32 total);
+void advanceProgress(int32 bytes);
+void endProgress();
+
+class ProgressGuard {
+public:
+	explicit ProgressGuard(int32 total) { beginProgress(total); }
+	~ProgressGuard() { endProgress(); }
+};
 
 #define THUMB_W 64
 #define THUMB_H 36

@@ -130,6 +130,7 @@ static bool entryBefore(const foundFile& a, const foundFile& b) {
 
 static void scanFolder() {
 	fileCount = 0;
+	ProgressGuard progress(128);
 
 	char filter[160];
 	if (browseDir[0]) sprintf(filter, "\\\\fls0\\%s\\*", browseDir);
@@ -144,6 +145,7 @@ static void scanFolder() {
 	int ret = first;
 
 	while (ret == 0 && fileCount < 128) {
+		advanceProgress(1);
 		char name[64];
 		Bfile_NameToStr_ncpy(name, foundName, 64);
 
@@ -171,6 +173,7 @@ static void scanFolder() {
 	if (first == 0 || first == -16) {
 		Bfile_FindClose(handle);
 	}
+	advanceProgress(128);
 
 	for (int i = 1; i < fileCount; i++) {
 		foundFile key = fileList[i];

@@ -90,7 +90,11 @@ void nes_frontend::viewFAQ() {
 		// read the from the file if we are requesting a new buffer position
 		if (bufferPos != lastBufferPos) {
 			textSize = min(4096, faqSize - bufferPos);
-			Bfile_ReadFile_OS(faqHandle, textBuffer, textSize, bufferPos);
+			{
+				ProgressGuard progress(textSize);
+				Bfile_ReadFile_OS(faqHandle, textBuffer, textSize, bufferPos);
+				advanceProgress(textSize);
+			}
 			lastBufferPos = bufferPos;
 
 			if (bJumpAfterRead) {

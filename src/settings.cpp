@@ -276,8 +276,10 @@ void EmulatorSettings::Load() {
 	int len = 0;
 	if (!MCSGetDlen2((unsigned char*)settingsDir, (unsigned char*)settingsFile, &len) && len > 0 && len < 1024) {
 		uint8 contents[1024];
+		ProgressGuard progress(len);
 
 		if (!MCSGetData1(0, len, &contents[0])) {
+			advanceProgress(len);
 			int cur = 0;
 			uint8 numItems = contents[cur++];
 			for (int i = 0; i < numItems && cur + 2 <= len; i++) {

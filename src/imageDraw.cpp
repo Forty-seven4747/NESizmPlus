@@ -1,6 +1,7 @@
 
 #include "platform.h"
 #include "debug.h"
+#include "nes.h"
 
 #include "imageDraw.h"
 #include "zx7/zx7.h"
@@ -428,10 +429,13 @@ PrizmImage* PrizmImage::LoadImage(const char* fileName) {
 	unsigned short fileAsName[512];
 	Bfile_StrToName_ncpy(fileAsName, fileName, strlen(fileName) + 1);
 	int file = Bfile_OpenFile_OS(fileAsName, READ, 0);
+	ProgressGuard progress(Bfile_GetFileSize_OS(file));
 
 	// read the 54-byte header
 	uint8 header[54];
-	Bfile_ReadFile_OS(file, header, 54, -1); 
+	if (Bfile_ReadFile_OS(file, header, 54, -1) > 0) {
+		advanceProgress(54);
+	}
 	
 	// extract image height and width from header
 	int16 width = header[18] + 256 * header[19];
@@ -450,7 +454,10 @@ PrizmImage* PrizmImage::LoadImage(const char* fileName) {
 
 	int32 rowSize = ((3 * width + 3) / 4) * 4;
 	uint8* rgbPixels = (uint8*)malloc(rowSize * height);
-	Bfile_ReadFile_OS(file, rgbPixels, rowSize * height, -1);
+	int got = Bfile_ReadFile_OS(file, rgbPixels, rowSize * height, -1);
+	if (got > 0) {
+		advanceProgress(got);
+	}
 
 	for (int32 y = 0; y <  height; y++) {
 		// do image y flip

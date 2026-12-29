@@ -88,10 +88,12 @@ bool nes_cart::loadROM(const char* withFile) {
 
 	unsigned char header[16];
 	int fileSize = Bfile_GetFileSize_OS(file);
+	ProgressGuard progress(fileSize + 65536 + 512);
 	if (fileSize < 16 || fileSize > 1024 * 4096 || Bfile_ReadFile_OS(file, header, 16, 0) != 16) {
 		ROM_LOAD_FAIL(file, "Bad file size or header read");
 	}
 	romFileSize = fileSize;
+	advanceProgress(16);
 
 	const unsigned char type[4] = { 0x4E, 0x45, 0x53, 0x1A };
 	if (memcmp(header, type, 4)) {
@@ -243,12 +245,16 @@ bool nes_cart::loadROM(const char* withFile) {
 		int saveFileHandle = Bfile_OpenFile_OS(romName, READ, 0);
 		if (saveFileHandle >= 0) {
 			if (mapper == 16 || mapper == 159) {
-				Bfile_ReadFile_OS(saveFileHandle, Bandai_EEProm(), 256, 0);
+				if (Bfile_ReadFile_OS(saveFileHandle, Bandai_EEProm(), 256, 0) > 0) {
+					advanceProgress(256);
+				}
 			} else {
 				for (int i = 0; i < numRAMBanks; i++) {
-					if (Bfile_ReadFile_OS(saveFileHandle, cache[availableROMBanks + i].ptr, 8192, -1) <= 0) {
+					int got = Bfile_ReadFile_OS(saveFileHandle, cache[availableROMBanks + i].ptr, 8192, -1);
+					if (got <= 0) {
 						break;
 					}
+					advanceProgress(got);
 				}
 			}
 			Bfile_CloseFile_OS(saveFileHandle);
@@ -259,7 +265,9 @@ bool nes_cart::loadROM(const char* withFile) {
 	if (hasTrainer) {
 		uint8* wram = cache[availableROMBanks].ptr;
 		if (mapper != 16 && mapper != 159) {
-			Bfile_ReadFile_OS(file, wram + 0x1000, 512, 16);
+			if (Bfile_ReadFile_OS(file, wram + 0x1000, 512, 16) > 0) {
+				advanceProgress(512);
+			}
 		}
 		savHash = GetRAMHash();
 	}
@@ -271,6 +279,7 @@ bool nes_cart::loadROM(const char* withFile) {
 
 	handle = file;
 	if (setupMapper()) {
+		advanceProgress(fileSize + 65536 + 512);
 		strncpy(romFile, withFile, sizeof(romFile) - 1);
 		romFile[sizeof(romFile) - 1] = 0;
 		printf("Mapper %d : supported", mapper);
@@ -400,7 +409,9 @@ void nes_cart::OnContinue() {
 		Bfile_StrToName_ncpy(filename, romFile, 255);
 		handle = Bfile_OpenFile_OS(filename, READ, 0);
 		if (handle > 0) {
+			ProgressGuard progress(romFileSize + 4096);
 			BuildFileBlocks();
+			advanceProgress(romFileSize + 4096);
 		}
 	}
 
@@ -555,11 +566,13 @@ bool nes_cart::BuildFileBlocks() {
 		return false;
 	}
 	int numBlocks = (romFileSize + 4095) / 4096;
+	int step = romFileSize / numBlocks;
 	for (int i = 0; i < numBlocks; i++) {
 		int ret = Bfile_GetBlockAddress(handle, i * 0x1000, &blocks[i]);
 		if (ret < 0)
 			// error!
 			return false;
+		advanceProgress(step);
 	}
 	return true;
 }

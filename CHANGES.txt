@@ -319,6 +319,15 @@ src/mappers/mapper_extra.cpp、src/nes_savestate.cpp）
   每次进入游戏循环和复位清空游戏按键队列，菜单/存档等功能键仍按帧读取。
   游戏本身每帧只处理一次输入，所以低速下游戏响应仍受帧率限制，但按键不会丢。
 
+全加载路径进度条（src/nes.h、src/nes_savestate.cpp、src/nes_cart.cpp、src/frontend.cpp、src/imageDraw.cpp、src/faq.cpp、src/settings.cpp）：
+  顶部 4 行进度条从存档读写扩展到所有实际读文件的加载过程：
+  ROM 加载（含 iNES 头、电池 .sav、Trainer、BuildFileBlocks 建块表）、
+  继续游戏重开 ROM、存档读取与写入、存档菜单目录扫描与缩略图加载、
+  ROM 目录扫描、启动图片加载、FAQ 文本读取、设置加载。
+  进度状态改为全局可嵌套（beginProgress/advanceProgress/endProgress + ProgressGuard），
+  任一失败或提前返回路径都会自动清除进度条；百分比用 64 位乘法避免溢出。
+  进度逻辑经主机端确定性探针 10 项全过；交叉编译通过，真机未验证。
+
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。
   MMC5 纵向分屏按 CL 模式使用 PPU 的 fine Y 滚动，不模拟 SL 模式；
