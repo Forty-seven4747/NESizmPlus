@@ -118,6 +118,11 @@ static const char* ClockOptions[] = {
 	"12 Hour",
 };
 
+static const char* AccuracyOptions[] = {
+	"Standard",
+	"Full"
+};
+
 static SettingInfo infos[] = {
 	{ ST_AutoSave,			SG_Deprecated,	false,	0,	2,	"Auto Save",		OffOn,				""}, // decided to go with always auto SRAM save, manual state save
 	{ ST_OverClock,			SG_System,		true,   0,  3,  "Overclock",		OverclockOptions,	"Increase calculator clock speed to\nimprove performance (costs battery)"},
@@ -135,6 +140,7 @@ static SettingInfo infos[] = {
 	{ ST_Brightness,		SG_Video,		true,	5, 11,  "Brightness",		nullptr,			""},
 	{ ST_Color,				SG_Video,		true,	5, 11,  "Color",			nullptr,			""},
 	{ ST_ShowFPS,			SG_System,		true,	0,  2,  "Show FPS",			OffOn,				"Enable to show current frames\nper second in bottom right."},
+	{ ST_Accuracy,			SG_System,		true,	0,  2,  "Accuracy",			AccuracyOptions,	"Standard: fast core.\nFull: cycle CPU and dot PPU core,\nlocked 100%, no skip, Extra FX on.\nMuch slower, drains battery."},
 };
 
 const char* EmulatorSettings::GetSettingName(SettingType setting) {
@@ -242,7 +248,24 @@ void EmulatorSettings::ClearTemporarySpeed() {
 	temporarySpeed = 0;
 }
 
+bool EmulatorSettings::IsFullAccuracy() const {
+	return values[ST_Accuracy] != 0;
+}
+
+int EmulatorSettings::GetEffectiveSetting(SettingType type) const {
+	if (IsFullAccuracy()) {
+		if (type == ST_Speed) return 5;
+		if (type == ST_FrameSkip) return 1;
+		if (type == ST_OverClock) return 0;
+		if (type == ST_SoundQuality) return 1;
+	}
+	return values[type];
+}
+
 int EmulatorSettings::GetEffectiveSpeedPercent() const {
+	if (IsFullAccuracy()) {
+		return 100;
+	}
 	if (temporarySpeed >= 1 && temporarySpeed <= 400) {
 		return temporarySpeed;
 	}

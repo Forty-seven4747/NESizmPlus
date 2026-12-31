@@ -1815,6 +1815,9 @@ static void AbortScreenshot() {
 		shotJob.fileID = -1;
 	}
 	if (shotJob.state != 0) {
+		if (shotJob.state == 2) {
+			endProgress();
+		}
 		Bfile_DeleteEntry(shotJob.temp);
 	}
 	shotJob.state = 0;
@@ -1909,6 +1912,7 @@ void nes_cart::CaptureScanlineChunk(const unsigned short* data, int rowWidth, in
 	if (shotJob.state == 1) {
 		shotJob.state = 2;
 		shotJob.capturedRows = 0;
+		beginProgress(216 * shotJob.width * 3);
 	}
 	if (shotJob.state != 2 || shotJob.failed || shotJob.fileID < 0) {
 		return;
@@ -1921,6 +1925,7 @@ void nes_cart::CaptureScanlineChunk(const unsigned short* data, int rowWidth, in
 	uint8 lineBuf[360 * 3];
 	const int shotH = 216;
 	const int32 headerBytes = 54;
+	int written = 0;
 	pauseUserTimer();
 	for (int i = 0; i < lineCount; i++) {
 		int y = startY + i;
@@ -1942,8 +1947,12 @@ void nes_cart::CaptureScanlineChunk(const unsigned short* data, int rowWidth, in
 			break;
 		}
 		shotJob.capturedRows++;
+		written++;
 	}
 	resumeUserTimer();
+	if (written > 0) {
+		advanceProgress(written * rowWidth * 3);
+	}
 }
 
 void nes_cart::FinishScreenshot() {
@@ -1964,6 +1973,7 @@ void nes_cart::FinishScreenshot() {
 	if (!ok) {
 		Bfile_DeleteEntry(shotJob.temp);
 	}
+	endProgress();
 	shotJob.state = 0;
 }
 

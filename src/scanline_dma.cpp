@@ -339,7 +339,7 @@ void nes_ppu::finishFrame(bool bSkippedFrame) {
 				tmu1Clocks = counterStart - REG_TMU_TCNT_1;
 
 				// auto frameskip adjustment based on pre clamped time
-				if (nesSettings.GetSetting(ST_FrameSkip) == 0) {
+				if (nesSettings.GetEffectiveSetting(ST_FrameSkip) == 0) {
 					static int32 timeOffset = 0;
 					timeOffset += tmu1Clocks - accumulatedSimTime;
 

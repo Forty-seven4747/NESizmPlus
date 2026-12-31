@@ -20,6 +20,7 @@ enum SettingType {
 	ST_Brightness,
 	ST_Color,
 	ST_ShowFPS,
+	ST_Accuracy,
 
 	MAX_SETTINGS
 };
@@ -104,6 +105,8 @@ struct EmulatorSettings {
 	void ClearTemporarySpeed();
 	int GetSpeedPercent() const;
 	int GetEffectiveSpeedPercent() const;
+	bool IsFullAccuracy() const;
+	int GetEffectiveSetting(SettingType type) const;
 
 	const char* GetContinueFile();
 	void SetContinueFile(const char* romFile);

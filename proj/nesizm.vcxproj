@@ -36,6 +36,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\src\6502.cpp" />
+    <ClCompile Include="..\src\accurate_core.cpp" />
+    <ClCompile Include="..\src\accurate_glue.cpp" />
     <ClCompile Include="..\src\debug.cpp" />
     <ClCompile Include="..\src\faq.cpp" />
     <ClCompile Include="..\src\frontend.cpp" />
@@ -90,6 +92,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\6502.h" />
+    <ClInclude Include="..\src\accurate_core.h" />
     <ClInclude Include="..\src\frontend.h" />
     <ClInclude Include="..\src\imageDraw.h" />
     <ClInclude Include="..\src\mappers.h" />

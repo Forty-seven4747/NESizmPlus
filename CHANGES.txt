@@ -339,6 +339,23 @@ AccuracyCoin 零开销精度修正（src/nes_cpu.h、src/nes_cpu.cpp、src/nes_p
   手柄 P2 首次移位读修正为 P2_A，strobe=1 时每次读返回实时 A 键。
   主机端确定性探针 22 项全过（research/host/probe_accuracy.py）。
 
+模拟精度设置（src/settings.h、src/settings.cpp、src/frontend.cpp、src/nes_ppu.cpp、
+src/scanline_dma.cpp、src/nes_apu.cpp、src/accurate_core.cpp、src/accurate_core.h、
+src/accurate_glue.cpp）：
+  System 菜单新增 Accuracy，两档 Standard（默认，指令级 CPU + 扫描线级 PPU，
+  维持当前配置与性能）与 Full（逐周期 CPU + 逐点 PPU + 帧精确 APU 内核，
+  AccuracyCoin 全部结果项在主机端 8000 帧通过）。两套内核共存，按设置切换，
+  Standard 路径不变。切到 Full 前弹出提示并需 EXE 确认（锁定 100% 速度、
+  不跳帧、不开超频、Extra FX on，更慢更耗电）。Full 生效时忽略 Fast Fwd/临时
+  调速与存读档键，菜单显示锁定后的有效值；退出游戏或复位后下次进入按当前
+  设置选择内核。取值写进 Settings，旧配置缺省 Standard；探针 19 项全过
+  （research/host/probe_accuracy_mode.py）。
+
+截图进度条（src/nes_savestate.cpp）：
+  截图任务从首块扫描线开始计数（216 行逐行累计字节），按块推进顶部进度条，
+  帧末完成或失败时清除；中途重按截图键或放弃任务也会结束当前进度条。
+  主机端确定性探针 18 项全过（research/host/probe_shot_progress.py）。
+
 已知限制
   VRC6/VRC2-4/MMC5 扩展音源不发声。
   MMC5 纵向分屏按 CL 模式使用 PPU 的 fine Y 滚动，不模拟 SL 模式；

@@ -528,6 +528,7 @@ struct nes_ppu {
 	void init();
 	void initTV();
 	void step();
+	void runFrameEnd(bool bSkippedFrame);
 
 	// internals
 	void initPalette();

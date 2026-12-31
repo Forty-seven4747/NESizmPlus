@@ -410,7 +410,7 @@ void nes_ppu::step() {
 		to get sprite 0 timing right use a different ppuClocks value / update function
 	*/
 	if (scanline == 1) {
-		const int32 frameSkipValue = nesSettings.GetSetting(ST_FrameSkip);
+		const int32 frameSkipValue = nesSettings.GetEffectiveSetting(ST_FrameSkip);
 		switch (frameSkipValue) {
 			case 0: // auto
 			{
@@ -536,137 +536,7 @@ void nes_ppu::step() {
 			mainCPU.ppuNMI = true;
 		}
 
-		// update background color if we are in that BG mode
-		if (nesSettings.GetSetting(ST_Background) == 2 && skipFrame == false) {
-			unsigned short curColor = workingPalette[0];
-			if (curColor != currentBGColor) {
-				currentBGColor = curColor;
-				nesSettings.cachedTime = -1; // if we are rendering a clock, it needs to be invalidated
-				renderBGOverscan();
-			}
-		}
-
-		// update system clock if we requested on screen
-		if (nesSettings.GetSetting(ST_ShowClock) && skipFrame == false) {
-			unsigned int hour = 0, minute = 0, second = 0, ms = 0;
-			RTC_GetTime(&hour, &minute, &second, &ms);
-			int curTime = hour * 256 + minute;
-			if (curTime != nesSettings.cachedTime) {
-				nesSettings.cachedTime = curTime;
-				renderClock();
-			}
-		}
-
-		// update the FPS counter
-		if (nesSettings.GetSetting(ST_ShowFPS) && skipFrame == false) {
-			// track fps in 8 half second buckets
-			static int32 frameBuckets[8] = { 0, 0, 0, 0, 0, 0, 0, 0};
-			static int32 curBucket = 0;
-			static int32 lastTicks = 0;
-			frameBuckets[curBucket]++;
-
-			int32 ticks = RTC_GetTicks();
-			if (ticks % 64 < lastTicks) {
-				curBucket = (curBucket + 1) % 8;
-				int totalFrames = 2; // rounding
-				for (int x = 0; x < 8; x++) {
-					totalFrames += frameBuckets[x];
-				}
-				totalFrames /= 4; // calculated FPS
-				if (totalFrames < 1) totalFrames = 1;
-				if (totalFrames > 240) totalFrames = 240;
-				renderFPS(totalFrames);
-				frameBuckets[curBucket] = 0;
-			}
-			lastTicks = ticks % 64;
-		}
-
-		finishFrame(skipFrame);
-
-		captureFrameThumb();
-
-		ScopeTimer::ReportFrame();
-
-		frameCounter++;
-
-		bool keyDown_fast(unsigned char keyCode);
-		if (keyDown_fast(48)) // Menu
-		{
-			extern bool shouldExit;
-			shouldExit = true;
-			while (keyDown_fast(48)) {}
-		}
-
-#if DEBUG
-		if (keyDown_fast(69)) // F2
-		{
-			ScopeTimer::DisplayTimes();
-		}
-#endif
-
-		if (keyDown_fast(10)) // AC/ON
-		{
-			nesFrontend.ResetPressed();
-		}
-
-		input_cacheKeys();
-
-		{
-			static bool fastFwdHeld = false;
-			bool fastFwdDown = nesSettings.CheckCachedKey(NES_FASTFORWARD);
-			if (fastFwdDown && !fastFwdHeld) {
-				nesFrontend.PromptTemporarySpeed();
-			}
-			fastFwdHeld = fastFwdDown;
-		}
-
-		if (nesSettings.CheckCachedKey(NES_SAVESTATE)) // F3 in simulator, 'S" on device
-		{
-			if (nesCart.handle) {
-				Bfile_CloseFile_OS(nesCart.handle);
-				nesCart.handle = 0;
-			}
-			int slot = nesCart.SelectStateSlot(true);
-			if (slot >= 0) {
-				if (nesCart.SaveState(slot)) {
-					nesCart.SaveThumbnail(slot);
-				}
-			}
-			if (nesCart.handle == 0) {
-				nesCart.OnContinue();
-			}
-		}
-
-		if (nesSettings.CheckCachedKey(NES_LOADSTATE)) // F4 in simulator, 'L' on device
-		{
-			if (nesCart.handle) {
-				Bfile_CloseFile_OS(nesCart.handle);
-				nesCart.handle = 0;
-			}
-			int slot = nesCart.SelectStateSlot(false);
-			if (slot >= 0) {
-				nesCart.LoadState(slot);
-			}
-			if (nesCart.handle == 0) {
-				nesCart.OnContinue();
-			}
-		}
-
-		{
-			static bool screenshotHeld = false;
-			if (nesSettings.CheckCachedKey(NES_SCREENSHOT)) // F1 on device
-			{
-				if (!screenshotHeld) {
-					nesCart.SaveScreenshot();
-				}
-				screenshotHeld = true;
-			} else {
-				screenshotHeld = false;
-			}
-		}
-		
-		// good time to synchronize cpu clock if we are getting too high (to avoid wraparound at 30 min of play)
-		mainCPU.syncClocks();
+		runFrameEnd(skipFrame);
 
 	} else if (scanline == 243) {
 		nesCart.FinishScreenshot();
@@ -695,6 +565,142 @@ void nes_ppu::step() {
 	scanline++;
 
 	condSoundUpdate();
+}
+
+void nes_ppu::runFrameEnd(bool bSkippedFrame) {
+	// update background color if we are in that BG mode
+	if (nesSettings.GetSetting(ST_Background) == 2 && bSkippedFrame == false) {
+		unsigned short curColor = workingPalette[0];
+		if (curColor != currentBGColor) {
+			currentBGColor = curColor;
+			nesSettings.cachedTime = -1; // if we are rendering a clock, it needs to be invalidated
+			renderBGOverscan();
+		}
+	}
+
+	// update system clock if we requested on screen
+	if (nesSettings.GetSetting(ST_ShowClock) && bSkippedFrame == false) {
+		unsigned int hour = 0, minute = 0, second = 0, ms = 0;
+		RTC_GetTime(&hour, &minute, &second, &ms);
+		int curTime = hour * 256 + minute;
+		if (curTime != nesSettings.cachedTime) {
+			nesSettings.cachedTime = curTime;
+			renderClock();
+		}
+	}
+
+	// update the FPS counter
+	if (nesSettings.GetSetting(ST_ShowFPS) && bSkippedFrame == false) {
+		// track fps in 8 half second buckets
+		static int32 frameBuckets[8] = { 0, 0, 0, 0, 0, 0, 0, 0};
+		static int32 curBucket = 0;
+		static int32 lastTicks = 0;
+		frameBuckets[curBucket]++;
+
+		int32 ticks = RTC_GetTicks();
+		if (ticks % 64 < lastTicks) {
+			curBucket = (curBucket + 1) % 8;
+			int totalFrames = 2; // rounding
+			for (int x = 0; x < 8; x++) {
+				totalFrames += frameBuckets[x];
+			}
+			totalFrames /= 4; // calculated FPS
+			if (totalFrames < 1) totalFrames = 1;
+			if (totalFrames > 240) totalFrames = 240;
+			renderFPS(totalFrames);
+			frameBuckets[curBucket] = 0;
+		}
+		lastTicks = ticks % 64;
+	}
+
+	finishFrame(bSkippedFrame);
+
+	captureFrameThumb();
+
+	ScopeTimer::ReportFrame();
+
+	frameCounter++;
+
+	bool keyDown_fast(unsigned char keyCode);
+	if (keyDown_fast(48)) // Menu
+	{
+		extern bool shouldExit;
+		shouldExit = true;
+		while (keyDown_fast(48)) {}
+	}
+
+#if DEBUG
+	if (keyDown_fast(69)) // F2
+	{
+		ScopeTimer::DisplayTimes();
+	}
+#endif
+
+	if (keyDown_fast(10)) // AC/ON
+	{
+		nesFrontend.ResetPressed();
+	}
+
+	input_cacheKeys();
+
+	{
+		static bool fastFwdHeld = false;
+		bool fastFwdDown = nesSettings.CheckCachedKey(NES_FASTFORWARD);
+		if (fastFwdDown && !fastFwdHeld && !nesSettings.IsFullAccuracy()) {
+			nesFrontend.PromptTemporarySpeed();
+		}
+		fastFwdHeld = fastFwdDown;
+	}
+
+	if (!nesSettings.IsFullAccuracy() && nesSettings.CheckCachedKey(NES_SAVESTATE)) // F3 in simulator, 'S" on device
+	{
+		if (nesCart.handle) {
+			Bfile_CloseFile_OS(nesCart.handle);
+			nesCart.handle = 0;
+		}
+		int slot = nesCart.SelectStateSlot(true);
+		if (slot >= 0) {
+			if (nesCart.SaveState(slot)) {
+				nesCart.SaveThumbnail(slot);
+			}
+		}
+		if (nesCart.handle == 0) {
+			nesCart.OnContinue();
+		}
+	}
+
+	if (!nesSettings.IsFullAccuracy() && nesSettings.CheckCachedKey(NES_LOADSTATE)) // F4 in simulator, 'L' on device
+	{
+		if (nesCart.handle) {
+			Bfile_CloseFile_OS(nesCart.handle);
+			nesCart.handle = 0;
+		}
+		int slot = nesCart.SelectStateSlot(false);
+		if (slot >= 0) {
+			nesCart.LoadState(slot);
+		}
+		if (nesCart.handle == 0) {
+			nesCart.OnContinue();
+		}
+	}
+
+	{
+		static bool screenshotHeld = false;
+		if (nesSettings.CheckCachedKey(NES_SCREENSHOT)) // F1 on device
+		{
+			if (!screenshotHeld) {
+				nesCart.SaveScreenshot();
+			}
+			screenshotHeld = true;
+		} else {
+			screenshotHeld = false;
+		}
+	}
+	
+	// good time to synchronize cpu clock if we are getting too high (to avoid wraparound at 30 min of play)
+	if (!nesSettings.IsFullAccuracy()) {
+		mainCPU.syncClocks();
+	}
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

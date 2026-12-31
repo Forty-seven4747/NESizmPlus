@@ -7,6 +7,7 @@
 #include "frontend.h"
 #include "imageDraw.h"
 #include "settings.h"
+#include "accurate_core.h"
 
 /*
 Menu Layout
@@ -589,7 +590,7 @@ static const char* SpeedMenuHelp[] = {
 
 static void SpeedOption_Detail(MenuOption* forOption, int x, int y, int textColor, bool bSelected) {
 	int index = forOption->extraData;
-	int current = nesSettings.GetSetting(ST_Speed);
+	int current = nesSettings.GetEffectiveSetting(ST_Speed);
 	char text[24];
 	if (index == 0) {
 		if (current == 0) sprintf(text, "Active %d%%", nesSettings.GetSpeedPercent());
@@ -654,7 +655,7 @@ static void OpenSpeedMenu() {
 
 	nesFrontend.currentOptions = options;
 	nesFrontend.numOptions = presetCount + 1;
-	nesFrontend.selectedOption = nesSettings.GetSetting(ST_Speed);
+	nesFrontend.selectedOption = nesSettings.GetEffectiveSetting(ST_Speed);
 	nesFrontend.selectOffset = 0;
 }
 
@@ -665,6 +666,16 @@ static bool Option_Any(MenuOption* forOption, int key) {
 			free((void*)nesFrontend.currentOptions);
 			OpenSpeedMenu();
 			return true;
+		}
+		if (type == ST_Accuracy && nesSettings.GetSetting(ST_Accuracy) == 0) {
+			int confirm = DrawInfoBox(
+				"Full accuracy mode",
+				"Locks 100%, no skip, Extra FX",
+				"Press EXE to confirm"
+			);
+			if (confirm != 31) {
+				return true;
+			}
 		}
 		nesSettings.IncSetting(type);
 		return true;
@@ -700,11 +711,11 @@ static void Option_Detail(MenuOption* forOption, int x, int y, int textColor, bo
 	SettingType type = (SettingType) forOption->extraData;
 	char customText[24];
 	const char* settingValue;
-	if (type == ST_Speed && nesSettings.GetSetting(type) == 0) {
+	if (type == ST_Speed && nesSettings.GetEffectiveSetting(type) == 0) {
 		sprintf(customText, "Custom %d%%", nesSettings.GetSpeedPercent());
 		settingValue = customText;
 	} else {
-		settingValue = EmulatorSettings::GetSettingValueName(type, nesSettings.GetSetting(type));
+		settingValue = EmulatorSettings::GetSettingValueName(type, nesSettings.GetEffectiveSetting(type));
 	}
 	DebugAssert(settingValue);
 	PrintOptionDetail(settingValue, x, y, textColor);
@@ -720,7 +731,7 @@ static void Option_Detail(MenuOption* forOption, int x, int y, int textColor, bo
 
 static void Option_ColorPercentage(MenuOption* forOption, int x, int y, int textColor, bool bSelected) {
 	SettingType type = (SettingType)forOption->extraData;
-	int value = nesSettings.GetSetting(type);
+	int value = nesSettings.GetEffectiveSetting(type);
 
 	PrizmImage::Draw_GradientRect(x+146, y-1, value*10, 12, COLOR_BLUE, COLOR_DARKBLUE);
 	PrizmImage::Draw_BorderRect(x+146, y-1, 100, 12, 1, textColor);
@@ -1134,10 +1145,10 @@ void nes_frontend::Run() {
 		}
 
 		if (gotoGame) {
-			if (getDeviceType() == DT_CG20 && nesSettings.GetSetting(ST_OverClock) != 0) {
+			if (getDeviceType() == DT_CG20 && nesSettings.GetEffectiveSetting(ST_OverClock) != 0) {
 				Ptune2_SaveBackup();
 
-				switch (nesSettings.GetSetting(ST_OverClock)) {
+				switch (nesSettings.GetEffectiveSetting(ST_OverClock)) {
 					case 1:
 						Ptune2_LoadSetting(PT2_HALFINC);
 						break;
@@ -1154,7 +1165,7 @@ void nes_frontend::Run() {
 			RunGameLoop();
 			nesAPU.shutdown();
 
-			if (getDeviceType() == DT_CG20 && nesSettings.GetSetting(ST_OverClock) != 0) {
+			if (getDeviceType() == DT_CG20 && nesSettings.GetEffectiveSetting(ST_OverClock) != 0) {
 				Ptune2_LoadBackup();
 			}
 
@@ -1165,17 +1176,25 @@ void nes_frontend::Run() {
 
 void nes_frontend::RunGameLoop() {
 	input_resetGameInput();
-	while (!shouldExit) {
-		cpu6502_Step();
-		if (mainCPU.clocks >= mainCPU.ppuClocks) nesPPU.step();
-		if (mainCPU.clocks >= mainCPU.apuClocks) nesAPU.step();
+	if (nesSettings.IsFullAccuracy()) {
+		acc_glue_reset();
+		acc_reset();
+		while (!shouldExit) {
+			acc_run_frame();
+		}
+	} else {
+		while (!shouldExit) {
+			cpu6502_Step();
+			if (mainCPU.clocks >= mainCPU.ppuClocks) nesPPU.step();
+			if (mainCPU.clocks >= mainCPU.apuClocks) nesAPU.step();
 
-		// both APU and PPU can trigger an immediate IRQ
-		if (mainCPU.irqMask) {
-			if ((mainCPU.irqMask & 1) && mainCPU.clocks >= mainCPU.irqClock[0]) cpu6502_IRQ(0);
-			else if ((mainCPU.irqMask & 2) && mainCPU.clocks >= mainCPU.irqClock[1]) cpu6502_IRQ(1);
-			else if ((mainCPU.irqMask & 4) && mainCPU.clocks >= mainCPU.irqClock[2]) cpu6502_IRQ(2);
-			else if ((mainCPU.irqMask & 8) && mainCPU.clocks >= mainCPU.irqClock[3]) cpu6502_IRQ(3);
+			// both APU and PPU can trigger an immediate IRQ
+			if (mainCPU.irqMask) {
+				if ((mainCPU.irqMask & 1) && mainCPU.clocks >= mainCPU.irqClock[0]) cpu6502_IRQ(0);
+				else if ((mainCPU.irqMask & 2) && mainCPU.clocks >= mainCPU.irqClock[1]) cpu6502_IRQ(1);
+				else if ((mainCPU.irqMask & 4) && mainCPU.clocks >= mainCPU.irqClock[2]) cpu6502_IRQ(2);
+				else if ((mainCPU.irqMask & 8) && mainCPU.clocks >= mainCPU.irqClock[3]) cpu6502_IRQ(3);
+			}
 		}
 	}
 
@@ -1206,6 +1225,10 @@ void nes_frontend::ResetPressed() {
 			if (LoadROM(curRom, false)) {
 				nesSettings.SetContinueFile(curRom[0] == '\\' && strncmp(curRom, "\\\\fls0\\", 7) == 0 ? curRom + 7 : curRom);
 				input_resetGameInput();
+				if (nesSettings.IsFullAccuracy()) {
+					acc_glue_reset();
+					acc_reset();
+				}
 			} else {
 				DrawInfoBox("Reset Failed", nesCart.loadError, "Press any key");
 			}

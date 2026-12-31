@@ -695,7 +695,7 @@ void nes_apu::shutdown() {
 void nes_apu::mix(int* intoBuffer, int length) {
 	TIME_SCOPE();
 
-	bool bHighQuality = nesSettings.GetSetting(ST_SoundQuality) != 0;
+	bool bHighQuality = nesSettings.GetEffectiveSetting(ST_SoundQuality) != 0;
 
 	int triVolume = 237;
 	CHECK_ENABLED(tri);
